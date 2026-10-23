@@ -28,7 +28,7 @@ The codebase is structured into 5 decoupled Python modules:
 
 ### 1. Symbolic Action Masking
 Raw logits from the Actor head are constrained via:
-$$\text{MaskedLogits}_{p,n} = \begin{cases} \text{Logits}_{p,n} & \text{if } m_{p,n} = 1 \\ -\infty & \text{if } m_{p,n} = 0 \end{cases}$$
+$\text{MaskedLogits}_{p,n} = \begin{cases} \text{Logits}_{p,n} & \text{if } m_{p,n} = 1 \\ -\infty & \text{if } m_{p,n} = 0 \end{cases}$
 where $m_{p,n} = 0$ if bed capacity $c_n \le 0$ (Rule 1) or if patient $p$ is already in a facility and attempts to return home ($n=0$, Rule 2).
 
 ### 2. Piecewise System Utility Reward (Chapter 5)
