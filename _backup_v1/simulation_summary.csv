@@ -1,0 +1,4 @@
+Day,BIP_technique_StepUtility,BIP_technique_CumulativeUtility,BIP_technique_Abandonments,BIP_technique_RemainingCapacities,NeSy_RL_StepUtility,NeSy_RL_CumulativeUtility,NeSy_RL_Abandonments,NeSy_RL_RemainingCapacities
+1,-2268.4,-2268.4,7,"[0.0, 0.0, 0.0, 0.0]",2436.300000000001,2436.300000000001,1,"[0.0, 0.0, 0.0, 0.0]"
+2,-3000.0,-5268.4,6,"[0.0, 0.0, 0.0, 0.0]",-915.9,1520.400000000001,2,"[0.0, 0.0, 0.0, 0.0]"
+3,-2500.0,-7768.4,5,"[0.0, 0.0, 0.0, 0.0]",-15483.9,-13963.499999999998,5,"[0.0, 0.0, 0.0, 0.0]"

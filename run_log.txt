@@ -1,0 +1,371 @@
+================================================================================
+  COMPARATIVE SIMULATION: BIP_technique vs NeSy_RL
+================================================================================
+
+[LOADED]: trained NeSy_RL policy from 'nesy_policy.pt' (set RETRAIN_POLICY = True to retrain)
+
+================================================================================
+  EXECUTING DAILY ROLLING-HORIZON COMPARATIVE SIMULATION
+  BIP_technique: myopic snapshot BIP every Delta=1 day
+  NeSy_RL: 7-day lookahead, execute day-1 decisions only, re-plan daily
+================================================================================
+
+================================================================================
+  COMPARISON LOG: DAY 1
+================================================================================
+  Start-of-Day Bed Availability: [NH1: 5, NH2: 5, NH3: 5, NH4: 5] = 20
+  BIP_technique Allocations (20): P2: Home->NH4 (permanent), P18: Home->NH2 (permanent), P20: Home->NH4 (permanent), P24: Home->NH1 (temporary), P28: Home->NH1 (permanent), P29: Home->NH3 (permanent), P32: Home->NH4 (permanent), P37: Home->NH2 (permanent), P44: Home->NH4 (permanent), P51: Home->NH3 (permanent), P52: Home->NH1 (permanent), P60: Home->NH2 (permanent), P69: Home->NH1 (permanent), P74: Home->NH3 (permanent), P75: Home->NH2 (permanent), P83: Home->NH4 (permanent), P84: Home->NH3 (permanent), P85: Home->NH1 (permanent), P86: Home->NH2 (permanent), P91: Home->NH3 (permanent)
+  NeSy_RL Allocations       (20): P1: Home->NH4 (permanent), P2: Home->NH2 (temporary), P12: Home->NH4 (permanent), P17: Home->NH2 (temporary), P20: Home->NH1 (temporary), P24: Home->NH1 (temporary), P29: Home->NH3 (permanent), P31: Home->NH2 (temporary), P32: Home->NH4 (permanent), P41: Home->NH2 (temporary), P44: Home->NH4 (permanent), P48: Home->NH3 (temporary), P52: Home->NH1 (permanent), P69: Home->NH2 (temporary), P74: Home->NH3 (permanent), P83: Home->NH4 (permanent), P85: Home->NH1 (permanent), P86: Home->NH3 (temporary), P91: Home->NH3 (permanent), P96: Home->NH1 (temporary)
+  Policy Divergences (18 patients):
+     └── P1: [BIP_technique=Home (waiting) | NeSy_RL=Home->NH4 (permanent)]
+     └── P2: [BIP_technique=Home->NH4 (permanent) | NeSy_RL=Home->NH2 (temporary)]
+     └── P12: [BIP_technique=Home (waiting) | NeSy_RL=Home->NH4 (permanent)]
+     └── P17: [BIP_technique=Home (waiting) | NeSy_RL=Home->NH2 (temporary)]
+     └── P18: [BIP_technique=Home->NH2 (permanent) | NeSy_RL=Home (waiting)]
+     └── P20: [BIP_technique=Home->NH4 (permanent) | NeSy_RL=Home->NH1 (temporary)]
+     └── P28: [BIP_technique=Home->NH1 (permanent) | NeSy_RL=Home (waiting)]
+     └── P31: [BIP_technique=Home (waiting) | NeSy_RL=Home->NH2 (temporary)]
+     └── P37: [BIP_technique=Home->NH2 (permanent) | NeSy_RL=Home (waiting)]
+     └── P41: [BIP_technique=Home (waiting) | NeSy_RL=Home->NH2 (temporary)]
+     └── ... and 8 more policy differences.
+
+================================================================================
+  COMPARISON LOG: DAY 2
+================================================================================
+  Start-of-Day Bed Availability: [NH1: 2, NH2: 0, NH3: 0, NH4: 1] = 3
+     (3 departures + 0 released by transfers + 0 left empty yesterday)
+  BIP_technique Allocations (3): P12: Home->NH4 (permanent), P17: Home->NH1 (temporary), P96: Home->NH1 (temporary)
+  NeSy_RL Allocations       (3): P2: NH2->NH4 (temporary->permanent), P69: NH2->NH1 (temporary->permanent), P76: Home->NH1 (temporary)
+  Policy Divergences (6 patients):
+     └── P2: [BIP_technique=stays in NH4 (permanent) | NeSy_RL=NH2->NH4 (temporary->permanent)]
+     └── P12: [BIP_technique=Home->NH4 (permanent) | NeSy_RL=stays in NH4 (permanent)]
+     └── P17: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=stays in NH2 (temporary)]
+     └── P69: [BIP_technique=stays in NH1 (permanent) | NeSy_RL=NH2->NH1 (temporary->permanent)]
+     └── P76: [BIP_technique=Home (waiting) | NeSy_RL=Home->NH1 (temporary)]
+     └── P96: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=stays in NH1 (temporary)]
+
+================================================================================
+  COMPARISON LOG: DAY 3
+================================================================================
+  Start-of-Day Bed Availability BIP_technique: [NH1: 1, NH2: 0, NH3: 1, NH4: 2] = 4
+     (4 departures + 0 released by transfers + 0 left empty yesterday)
+  Start-of-Day Bed Availability NeSy_RL      : [NH1: 1, NH2: 2, NH3: 1, NH4: 2] = 6
+     (4 departures + 2 released by transfers + 0 left empty yesterday)
+  BIP_technique Allocations (4): P24: NH1->NH4 (temporary->permanent), P31: Home->NH1 (temporary), P71: Home->NH3 (permanent), P96: NH1->NH4 (temporary->permanent)
+  NeSy_RL Allocations       (6): P17: NH2->NH4 (temporary->permanent), P18: Home->NH2 (permanent), P28: Home->NH1 (permanent), P41: NH2->NH4 (temporary->permanent), P86: NH3->NH2 (temporary->permanent), P102: Home->NH3 (temporary)
+  Policy Divergences (10 patients):
+     └── P17: [BIP_technique=stays in NH1 (temporary) | NeSy_RL=NH2->NH4 (temporary->permanent)]
+     └── P18: [BIP_technique=stays in NH2 (permanent) | NeSy_RL=Home->NH2 (permanent)]
+     └── P24: [BIP_technique=NH1->NH4 (temporary->permanent) | NeSy_RL=stays in NH1 (temporary)]
+     └── P28: [BIP_technique=stays in NH1 (permanent) | NeSy_RL=Home->NH1 (permanent)]
+     └── P31: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=stays in NH2 (temporary)]
+     └── P41: [BIP_technique=Home (waiting) | NeSy_RL=NH2->NH4 (temporary->permanent)]
+     └── P71: [BIP_technique=Home->NH3 (permanent) | NeSy_RL=Home (waiting)]
+     └── P86: [BIP_technique=stays in NH2 (permanent) | NeSy_RL=NH3->NH2 (temporary->permanent)]
+     └── P96: [BIP_technique=NH1->NH4 (temporary->permanent) | NeSy_RL=stays in NH1 (temporary)]
+     └── P102: [BIP_technique=Home (waiting) | NeSy_RL=Home->NH3 (temporary)]
+
+================================================================================
+  COMPARISON LOG: DAY 4
+================================================================================
+  Start-of-Day Bed Availability BIP_technique: [NH1: 2, NH2: 0, NH3: 0, NH4: 0] = 2
+     (0 departures + 2 released by transfers + 0 left empty yesterday)
+  Start-of-Day Bed Availability NeSy_RL      : [NH1: 0, NH2: 2, NH3: 1, NH4: 0] = 3
+     (0 departures + 3 released by transfers + 0 left empty yesterday)
+  BIP_technique Allocations (2): P1: Home->NH1 (temporary), P64: Home->NH1 (temporary)
+  NeSy_RL Allocations       (3): P75: Home->NH2 (permanent), P84: Home->NH3 (permanent), P106: Home->NH2 (permanent)
+  Policy Divergences (5 patients):
+     └── P1: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=stays in NH4 (permanent)]
+     └── P64: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=Home (waiting)]
+     └── P75: [BIP_technique=stays in NH2 (permanent) | NeSy_RL=Home->NH2 (permanent)]
+     └── P84: [BIP_technique=stays in NH3 (permanent) | NeSy_RL=Home->NH3 (permanent)]
+     └── P106: [BIP_technique=Home (waiting) | NeSy_RL=Home->NH2 (permanent)]
+
+================================================================================
+  COMPARISON LOG: DAY 5
+================================================================================
+  Start-of-Day Bed Availability: [NH1: 2, NH2: 0, NH3: 0, NH4: 0] = 2
+     (2 departures + 0 released by transfers + 0 left empty yesterday)
+  BIP_technique Allocations (2): P41: Home->NH1 (temporary), P101: Home->NH1 (temporary)
+  NeSy_RL Allocations       (1): P64: Home->NH1 (temporary)
+  Policy Divergences (3 patients):
+     └── P41: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=stays in NH4 (permanent)]
+     └── P64: [BIP_technique=stays in NH1 (temporary) | NeSy_RL=Home->NH1 (temporary)]
+     └── P101: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=Home (waiting)]
+
+================================================================================
+  COMPARISON LOG: DAY 6
+================================================================================
+  Start-of-Day Bed Availability BIP_technique: [NH1: 0, NH2: 1, NH3: 0, NH4: 1] = 2
+     (2 departures + 0 released by transfers + 0 left empty yesterday)
+  Start-of-Day Bed Availability NeSy_RL      : [NH1: 1, NH2: 0, NH3: 0, NH4: 1] = 2
+     (1 departures + 0 released by transfers + 1 left empty yesterday)
+  BIP_technique Allocations (2): P1: NH1->NH4 (temporary->permanent), P106: Home->NH2 (permanent)
+  NeSy_RL Allocations       (1): P102: NH3->NH4 (temporary->permanent)
+  Policy Divergences (3 patients):
+     └── P1: [BIP_technique=NH1->NH4 (temporary->permanent) | NeSy_RL=stays in NH4 (permanent)]
+     └── P102: [BIP_technique=Home (waiting) | NeSy_RL=NH3->NH4 (temporary->permanent)]
+     └── P106: [BIP_technique=Home->NH2 (permanent) | NeSy_RL=stays in NH2 (permanent)]
+
+================================================================================
+  COMPARISON LOG: DAY 7
+================================================================================
+  Start-of-Day Bed Availability BIP_technique: [NH1: 3, NH2: 1, NH3: 0, NH4: 0] = 4
+     (3 departures + 1 released by transfers + 0 left empty yesterday)
+  Start-of-Day Bed Availability NeSy_RL      : [NH1: 3, NH2: 1, NH3: 1, NH4: 0] = 5
+     (3 departures + 1 released by transfers + 1 left empty yesterday)
+  BIP_technique Allocations (4): P57: Home->NH1 (temporary), P76: Home->NH1 (temporary), P112: Home->NH1 (temporary), P113: Home->NH2 (permanent)
+  NeSy_RL Allocations       (4): P101: Home->NH1 (temporary), P111: Home->NH3 (permanent), P112: Home->NH1 (temporary), P113: Home->NH2 (permanent)
+  Policy Divergences (4 patients):
+     └── P57: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=Home (waiting)]
+     └── P76: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=stays in NH1 (temporary)]
+     └── P101: [BIP_technique=stays in NH1 (temporary) | NeSy_RL=Home->NH1 (temporary)]
+     └── P111: [BIP_technique=Home (waiting) | NeSy_RL=Home->NH3 (permanent)]
+
+================================================================================
+  COMPARISON LOG: DAY 8
+================================================================================
+  Start-of-Day Bed Availability BIP_technique: [NH1: 0, NH2: 1, NH3: 0, NH4: 0] = 1
+     (1 departures + 0 released by transfers + 0 left empty yesterday)
+  Start-of-Day Bed Availability NeSy_RL      : [NH1: 1, NH2: 1, NH3: 0, NH4: 0] = 2
+     (1 departures + 0 released by transfers + 1 left empty yesterday)
+  BIP_technique Allocations (1): P98: Home->NH2 (permanent)
+  NeSy_RL Allocations       (2): P37: Home->NH2 (permanent), P119: Home->NH1 (temporary)
+  Policy Divergences (3 patients):
+     └── P37: [BIP_technique=stays in NH2 (permanent) | NeSy_RL=Home->NH2 (permanent)]
+     └── P98: [BIP_technique=Home->NH2 (permanent) | NeSy_RL=Home (waiting)]
+     └── P119: [BIP_technique=Home (waiting) | NeSy_RL=Home->NH1 (temporary)]
+
+================================================================================
+  COMPARISON LOG: DAY 9
+================================================================================
+  Start-of-Day Bed Availability: [NH1: 0, NH2: 1, NH3: 0, NH4: 1] = 2
+     (2 departures + 0 released by transfers + 0 left empty yesterday)
+  BIP_technique Allocations (2): P76: NH1->NH4 (temporary->permanent), P99: Home->NH2 (permanent)
+  NeSy_RL Allocations       (2): P48: NH3->NH4 (temporary->permanent), P99: Home->NH2 (permanent)
+  Policy Divergences (2 patients):
+     └── P48: [BIP_technique=Home (waiting) | NeSy_RL=NH3->NH4 (temporary->permanent)]
+     └── P76: [BIP_technique=NH1->NH4 (temporary->permanent) | NeSy_RL=stays in NH1 (temporary)]
+
+================================================================================
+  COMPARISON LOG: DAY 10
+================================================================================
+  Start-of-Day Bed Availability BIP_technique: [NH1: 2, NH2: 0, NH3: 0, NH4: 0] = 2
+     (1 departures + 1 released by transfers + 0 left empty yesterday)
+  Start-of-Day Bed Availability NeSy_RL      : [NH1: 1, NH2: 0, NH3: 1, NH4: 0] = 2
+     (1 departures + 1 released by transfers + 0 left empty yesterday)
+  BIP_technique Allocations (2): P48: Home->NH1 (temporary), P102: Home->NH1 (temporary)
+  NeSy_RL Allocations       (1): P51: Home->NH3 (permanent)
+  Policy Divergences (3 patients):
+     └── P48: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=stays in NH4 (permanent)]
+     └── P51: [BIP_technique=stays in NH3 (permanent) | NeSy_RL=Home->NH3 (permanent)]
+     └── P102: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=stays in NH4 (permanent)]
+
+================================================================================
+  COMPARISON LOG: DAY 12
+================================================================================
+  Start-of-Day Bed Availability BIP_technique: [NH1: 1, NH2: 1, NH3: 2, NH4: 0] = 4
+     (4 departures + 0 released by transfers + 0 left empty yesterday)
+  Start-of-Day Bed Availability NeSy_RL      : [NH1: 2, NH2: 1, NH3: 1, NH4: 0] = 4
+     (3 departures + 0 released by transfers + 1 left empty yesterday)
+  BIP_technique Allocations (4): P5: Home->NH2 (permanent), P111: Home->NH3 (permanent), P119: Home->NH3 (temporary), P126: Home->NH1 (temporary)
+  NeSy_RL Allocations       (3): P71: Home->NH3 (permanent), P98: Home->NH2 (permanent), P126: Home->NH1 (temporary)
+  Policy Divergences (5 patients):
+     └── P5: [BIP_technique=Home->NH2 (permanent) | NeSy_RL=Home (waiting)]
+     └── P71: [BIP_technique=stays in NH3 (permanent) | NeSy_RL=Home->NH3 (permanent)]
+     └── P98: [BIP_technique=stays in NH2 (permanent) | NeSy_RL=Home->NH2 (permanent)]
+     └── P111: [BIP_technique=Home->NH3 (permanent) | NeSy_RL=stays in NH3 (permanent)]
+     └── P119: [BIP_technique=Home->NH3 (temporary) | NeSy_RL=stays in NH1 (temporary)]
+
+================================================================================
+  COMPARISON LOG: DAY 13
+================================================================================
+  Start-of-Day Bed Availability BIP_technique: [NH1: 0, NH2: 0, NH3: 1, NH4: 0] = 1
+     (1 departures + 0 released by transfers + 0 left empty yesterday)
+  Start-of-Day Bed Availability NeSy_RL      : [NH1: 1, NH2: 0, NH3: 1, NH4: 0] = 2
+     (1 departures + 0 released by transfers + 1 left empty yesterday)
+  BIP_technique Allocations (1): P36: Home->NH3 (permanent)
+  NeSy_RL Allocations       (2): P36: Home->NH3 (permanent), P128: Home->NH1 (temporary)
+  Policy Divergences (1 patients):
+     └── P128: [BIP_technique=Home (waiting) | NeSy_RL=Home->NH1 (temporary)]
+
+================================================================================
+  COMPARISON LOG: DAY 14
+================================================================================
+  Start-of-Day Bed Availability BIP_technique: [NH1: 3, NH2: 1, NH3: 0, NH4: 1] = 5
+     (5 departures + 0 released by transfers + 0 left empty yesterday)
+  Start-of-Day Bed Availability NeSy_RL      : [NH1: 3, NH2: 0, NH3: 0, NH4: 2] = 5
+     (5 departures + 0 released by transfers + 0 left empty yesterday)
+  BIP_technique Allocations (5): P42: Home->NH1 (temporary), P64: NH1->NH4 (temporary->permanent), P128: Home->NH1 (temporary), P132: Home->NH2 (permanent), P133: Home->NH1 (temporary)
+  NeSy_RL Allocations       (5): P57: Home->NH1 (temporary), P64: NH1->NH4 (temporary->permanent), P96: NH1->NH4 (temporary->permanent), P132: Home->NH1 (temporary), P133: Home->NH1 (temporary)
+  Policy Divergences (5 patients):
+     └── P42: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=Home (waiting)]
+     └── P57: [BIP_technique=stays in NH1 (temporary) | NeSy_RL=Home->NH1 (temporary)]
+     └── P96: [BIP_technique=stays in NH4 (permanent) | NeSy_RL=NH1->NH4 (temporary->permanent)]
+     └── P128: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=stays in NH1 (temporary)]
+     └── P132: [BIP_technique=Home->NH2 (permanent) | NeSy_RL=Home->NH1 (temporary)]
+
+================================================================================
+  NeSy_RL POLICY CHANGES vs BIP (days where the lookahead chose a different plan)
+================================================================================
+  Day  1: chose 'NeSy_sample1' - plan sampled from the trained PPO actor
+          est. 7-day value 2893.7 vs BIP plan 2645.9 (gain +247.8); plans scored: NeSy_sample1=2893.7, NeSy_sample5=2884.1, NeSy_sample4=2883.7, NeSy_sample2=2847.4, NeSy_sample6=2838.1, NeSy_greedy=2788.8, NeSy_sample3=2745.6, BIP_plan=2645.9, Symbolic_flex=2437.5
+          └── P1 (high, waited 103d, prefers NH4): BIP plan=Home (keep waiting) | NeSy_RL=NH4 (permanent)
+          └── P2 (high, waited 93d, prefers NH4): BIP plan=NH4 (permanent) | NeSy_RL=NH2 (temporary)
+          └── P12 (high, waited 100d, prefers NH4): BIP plan=Home (keep waiting) | NeSy_RL=NH4 (permanent)
+          └── P17 (high, waited 53d, prefers NH4): BIP plan=Home (keep waiting) | NeSy_RL=NH2 (temporary)
+          └── P18 (high, waited 2d, prefers NH2): BIP plan=NH2 (permanent) | NeSy_RL=Home (keep waiting)
+          └── P20 (high, waited 158d, prefers NH4): BIP plan=NH4 (permanent) | NeSy_RL=NH1 (temporary)
+          └── P28 (high, waited 49d, prefers NH1): BIP plan=NH1 (permanent) | NeSy_RL=Home (keep waiting)
+          └── P31 (high, waited 15d, prefers NH4): BIP plan=Home (keep waiting) | NeSy_RL=NH2 (temporary)
+          └── P37 (low, waited 131d, prefers NH2): BIP plan=NH2 (permanent) | NeSy_RL=Home (keep waiting)
+          └── P41 (high, waited 73d, prefers NH4): BIP plan=Home (keep waiting) | NeSy_RL=NH2 (temporary)
+          └── P48 (high, waited 9d, prefers NH4): BIP plan=Home (keep waiting) | NeSy_RL=NH3 (temporary)
+          └── P51 (low, waited 130d, prefers NH3): BIP plan=NH3 (permanent) | NeSy_RL=Home (keep waiting)
+          └── P60 (low, waited 164d, prefers NH2): BIP plan=NH2 (permanent) | NeSy_RL=Home (keep waiting)
+          └── P69 (high, waited 54d, prefers NH1): BIP plan=NH1 (permanent) | NeSy_RL=NH2 (temporary)
+          └── P75 (low, waited 48d, prefers NH2): BIP plan=NH2 (permanent) | NeSy_RL=Home (keep waiting)
+          └── P84 (low, waited 41d, prefers NH3): BIP plan=NH3 (permanent) | NeSy_RL=Home (keep waiting)
+          └── P86 (high, waited 15d, prefers NH2): BIP plan=NH2 (permanent) | NeSy_RL=NH3 (temporary)
+          └── P96 (high, waited 139d, prefers NH4): BIP plan=Home (keep waiting) | NeSy_RL=NH1 (temporary)
+  Day  3: chose 'NeSy_greedy' - trained PPO actor, most likely action per patient
+          est. 7-day value 606.8 vs BIP plan 558.7 (gain +48.1); plans scored: NeSy_greedy=606.8, NeSy_sample1=574.7, NeSy_sample6=565.7, BIP_plan=558.7
+          └── P17 (high, waited 53d, prefers NH4): BIP plan=stay in NH2 | NeSy_RL=transfer NH2->NH4 (preferred)
+          └── P18 (high, waited 4d, prefers NH2): BIP plan=Home (keep waiting) | NeSy_RL=NH2 (permanent)
+          └── P20 (high, waited 158d, prefers NH4): BIP plan=transfer NH1->NH4 (preferred) | NeSy_RL=stay in NH1
+          └── P41 (high, waited 73d, prefers NH4): BIP plan=stay in NH2 | NeSy_RL=transfer NH2->NH4 (preferred)
+          └── P84 (low, waited 43d, prefers NH3): BIP plan=NH3 (permanent) | NeSy_RL=Home (keep waiting)
+          └── P96 (high, waited 139d, prefers NH4): BIP plan=transfer NH1->NH4 (preferred) | NeSy_RL=stay in NH1
+          └── P102 (high, waited 1d, prefers NH4): BIP plan=Home (keep waiting) | NeSy_RL=NH3 (temporary)
+          └── P106 (high, waited 1d, prefers NH2): BIP plan=NH2 (permanent) | NeSy_RL=Home (keep waiting)
+  Day  5: chose 'NeSy_greedy' - trained PPO actor, most likely action per patient
+          est. 7-day value -486.7 vs BIP plan -533.5 (gain +46.8); plans scored: NeSy_greedy=-486.7, NeSy_sample2=-514.2, BIP_plan=-533.5
+          └── P55 (low, waited 176d, prefers NH4): BIP plan=NH1 (temporary) | NeSy_RL=Home (keep waiting)
+  Day  6: chose 'Symbolic_reserve' - rule: no temporary beds for low urgency; keep beds for patients preferring that NH
+          est. 7-day value -225.2 vs BIP plan -266.8 (gain +41.6); plans scored: Symbolic_reserve=-225.2, NeSy_greedy=-234.9, NeSy_sample3=-235.4, NeSy_sample1=-248.4, NeSy_sample2=-251.7, BIP_plan=-266.8, NeSy_sample4=-276.2
+          └── P55 (low, waited 177d, prefers NH4): BIP plan=NH1 (temporary) | NeSy_RL=Home (keep waiting)
+  Day  7: chose 'Symbolic_reserve' - rule: no temporary beds for low urgency; keep beds for patients preferring that NH
+          est. 7-day value -261.3 vs BIP plan -293.0 (gain +31.6); plans scored: Symbolic_reserve=-261.3, NeSy_greedy=-266.2, NeSy_sample3=-281.6, BIP_plan=-293.0, NeSy_sample1=-297.7, NeSy_sample4=-467.5
+          └── P55 (low, waited 178d, prefers NH4): BIP plan=NH1 (temporary) | NeSy_RL=Home (keep waiting)
+  Day  9: chose 'NeSy_greedy' - trained PPO actor, most likely action per patient
+          est. 7-day value -128.7 vs BIP plan -193.8 (gain +65.0); plans scored: NeSy_greedy=-128.7, Symbolic_hold=-191.1, BIP_plan=-193.8, NeSy_sample6=-255.2
+          └── P48 (high, waited 9d, prefers NH4): BIP plan=stay in NH3 | NeSy_RL=transfer NH3->NH4 (preferred)
+          └── P96 (high, waited 139d, prefers NH4): BIP plan=transfer NH1->NH4 (preferred) | NeSy_RL=stay in NH1
+          └── P98 (low, waited 144d, prefers NH2): BIP plan=NH2 (permanent) | NeSy_RL=Home (keep waiting)
+          └── P99 (low, waited 171d, prefers NH2): BIP plan=Home (keep waiting) | NeSy_RL=NH2 (permanent)
+  Day 10: chose 'NeSy_greedy' - trained PPO actor, most likely action per patient
+          est. 7-day value -293.6 vs BIP plan -328.9 (gain +35.3); plans scored: NeSy_greedy=-293.6, NeSy_sample2=-299.3, NeSy_sample1=-327.6, BIP_plan=-328.9, Symbolic_flex=-328.9, NeSy_sample3=-334.8, NeSy_sample5=-335.7, NeSy_sample6=-337.2, NeSy_sample4=-338.4
+          └── P57 (low, waited 184d, prefers NH4): BIP plan=NH1 (temporary) | NeSy_RL=Home (keep waiting)
+  Day 11: chose 'NeSy_greedy' - trained PPO actor, most likely action per patient
+          est. 7-day value -383.9 vs BIP plan -400.3 (gain +16.3); plans scored: NeSy_greedy=-383.9, NeSy_sample4=-384.5, BIP_plan=-400.3, Symbolic_flex=-403.5, NeSy_sample1=-410.2
+          └── P57 (low, waited 185d, prefers NH4): BIP plan=NH1 (temporary) | NeSy_RL=Home (keep waiting)
+  Day 12: chose 'NeSy_greedy' - trained PPO actor, most likely action per patient
+          est. 7-day value -130.8 vs BIP plan -140.7 (gain +9.9); plans scored: NeSy_greedy=-130.8, NeSy_sample2=-133.3, BIP_plan=-140.7, Symbolic_flex=-145.3, NeSy_sample3=-147.4, NeSy_sample4=-150.3
+          └── P57 (low, waited 186d, prefers NH4): BIP plan=NH1 (temporary) | NeSy_RL=Home (keep waiting)
+
+  Different plan chosen on 9 day(s): [1, 3, 5, 6, 7, 9, 10, 11, 12]; BIP plan kept on 5 day(s).
+  Days with allocation differences although the BIP plan was kept (states had diverged): [2, 4, 8, 13, 14]
+================================================================================
+
+[CSV EXPORT SUCCESS]: Daily performance metrics saved to 'simulation_summary.csv'
+[CSV EXPORT SUCCESS]: Patient-level allocation log saved to 'patient_allocations.csv'
+
+================================================================================
+                    14-DAY PERFORMANCE COMPARISON SUMMARY
+================================================================================
+Performance Metric               | BIP_technique        | NeSy_RL             
+--------------------------------------------------------------------------------
+Total Cumulative Utility (R)     | 1939.80              | 2198.50             
+Total Admissions                 | 47                   | 44                  
+  at preferred home              | 29                   | 23                  
+  temporary (non-preferred)      | 18                   | 21                  
+High-Urgency Admissions          | 33                   | 33                  
+Transfers to preferred home      | 5                    | 9                   
+  within 5 days (cheaper)        | 4                    | 6                   
+Total Transfers                  | 5                    | 9                   
+Total Waiting Cost               | 4608.0               | 3915.0              
+Total Patient Abandonments       | 3                    | 4                   
+Abandonment Penalty              | 300.0                | 400.0               
+Placed patients at preferred NH  | 66.7%                | 69.2%               
+Net Utility Difference           | N/A                  | +258.70 (+13.3%)
+================================================================================
+  Note: a 14-day realized utility under-counts the value of decisions made near the end;
+  run evaluate.py for the multi-seed, EVAL_DAYS-day comparison with confidence intervals.
+
+==============================================================================================================
+  CONCRETE EXAMPLE: how one NeSy_RL decision pays off over the following days
+==============================================================================================================
+  Day 3: the 7-day lookahead chose 'NeSy_greedy' (trained PPO actor, most likely action per patient)
+  instead of the BIP plan (estimated 7-day gain +48.1). 8 patient(s) were decided differently.
+
+  The patients decided differently (their utility from day 3 to day 14):
+  (decisions: BIP plan vs NeSy_RL plan on the SAME day-3 state; utilities: the actual BIP_technique
+   and NeSy_RL runs, whose states may already differ from earlier days)
+  Patient                    Day 3 BIP plan                     Day 3 NeSy_RL plan                     BIP    NeSy    gain
+  P102 (high, prefers NH4)   Home (keep waiting)                NH3 (temporary)                      -98.2   193.1  +291.3
+  P18 (high, prefers NH2)    Home (keep waiting)                NH2 (permanent)                        0.0   182.4  +182.4
+  P84 (low, prefers NH3)     NH3 (permanent)                    Home (keep waiting)                    0.0   116.4  +116.4
+  P17 (high, prefers NH4)    stay in NH2                        transfer NH2->NH4 (preferred)        -12.0    97.0  +109.0
+  P41 (high, prefers NH4)    stay in NH2                        transfer NH2->NH4 (preferred)         28.7    99.0   +70.3
+  P106 (high, prefers NH2)   NH2 (permanent)                    Home (keep waiting)                  129.4   179.2   +49.8
+  P96 (high, prefers NH4)    transfer NH1->NH4 (preferred)      stay in NH1                          111.0   100.0   -11.0
+  P20 (high, prefers NH4)    transfer NH1->NH4 (preferred)      stay in NH1                            0.0   -12.0   -12.0
+  Total for these patients                                                                          +796.2
+
+  Day-by-day for P102 (high, prefers NH4) - gains most:
+   Day | BIP_technique                         util     cum | NeSy_RL                               util     cum | NeSy-BIP
+     3 | waiting                              -25.0   -25.0 | admitted NH3 (temporary)             +80.1    80.1 |   +105.1
+     4 | waiting                              -25.0   -50.0 | in NH3 (temporary)                    -1.0    79.1 |   +129.1
+     5 | waiting                              -25.0   -75.0 | in NH3 (temporary)                    -1.0    78.1 |   +153.1
+     6 | waiting                              -25.0  -100.0 | transferred NH3->NH4                +115.0   193.1 |   +293.1
+     7 | waiting                              -25.0  -125.0 | in NH4 (permanent)                    +0.0   193.1 |   +318.1
+     8 | waiting                              -25.0  -150.0 | in NH4 (permanent)                    +0.0   193.1 |   +343.1
+     9 | waiting                              -25.0  -175.0 | in NH4 (permanent)                    +0.0   193.1 |   +368.1
+    10 | admitted NH1 (temporary)             +80.8   -94.2 | in NH4 (permanent)                    +0.0   193.1 |   +287.3
+    11 | in NH1 (temporary)                    -1.0   -95.2 | in NH4 (permanent)                    +0.0   193.1 |   +288.3
+    12 | in NH1 (temporary)                    -1.0   -96.2 | in NH4 (permanent)                    +0.0   193.1 |   +289.3
+    13 | in NH1 (temporary)                    -1.0   -97.2 | in NH4 (permanent)                    +0.0   193.1 |   +290.3
+    14 | in NH1 (temporary)                    -1.0   -98.2 | in NH4 (permanent)                    +0.0   193.1 |   +291.3
+  Outcome by day 14: BIP_technique day 14: in NH1 (temporary) | NeSy_RL day 14: in NH4 (permanent)
+
+  Day-by-day for P20 (high, prefers NH4) - pays the price (trade-off):
+   Day | BIP_technique                         util     cum | NeSy_RL                               util     cum | NeSy-BIP
+     3 | in NH4 (permanent)                    +0.0     0.0 | in NH1 (temporary)                    -1.0    -1.0 |     -1.0
+     4 | in NH4 (permanent)                    +0.0     0.0 | in NH1 (temporary)                    -1.0    -2.0 |     -2.0
+     5 | in NH4 (permanent)                    +0.0     0.0 | in NH1 (temporary)                    -1.0    -3.0 |     -3.0
+     6 | in NH4 (permanent)                    +0.0     0.0 | in NH1 (temporary)                    -1.0    -4.0 |     -4.0
+     7 | in NH4 (permanent)                    +0.0     0.0 | in NH1 (temporary)                    -1.0    -5.0 |     -5.0
+     8 | in NH4 (permanent)                    +0.0     0.0 | in NH1 (temporary)                    -1.0    -6.0 |     -6.0
+     9 | in NH4 (permanent)                    +0.0     0.0 | in NH1 (temporary)                    -1.0    -7.0 |     -7.0
+    10 | in NH4 (permanent)                    +0.0     0.0 | in NH1 (temporary)                    -1.0    -8.0 |     -8.0
+    11 | in NH4 (permanent)                    +0.0     0.0 | in NH1 (temporary)                    -1.0    -9.0 |     -9.0
+    12 | in NH4 (permanent)                    +0.0     0.0 | in NH1 (temporary)                    -1.0   -10.0 |    -10.0
+    13 | in NH4 (permanent)                    +0.0     0.0 | in NH1 (temporary)                    -1.0   -11.0 |    -11.0
+    14 | in NH4 (permanent)                    +0.0     0.0 | in NH1 (temporary)                    -1.0   -12.0 |    -12.0
+  Outcome by day 14: BIP_technique day 14: in NH4 (permanent) | NeSy_RL day 14: in NH1 (temporary)
+
+  All patients: cumulative utility per day (the gap NeSy_RL - BIP_technique over time):
+   Day | BIP_technique |       NeSy_RL |  NeSy-BIP
+     1 |        3205.1 |        2649.8 |    -555.3
+     2 |        3148.6 |        2572.4 |    -576.2
+     3 |        3132.9 |        2936.0 |    -196.9  <- example decision
+     4 |        2930.0 |        3088.7 |    +158.7
+     5 |        2763.0 |        2897.3 |    +134.3
+     6 |        2731.4 |        2709.3 |     -22.1
+     7 |        2620.8 |        2741.1 |    +120.3
+     8 |        2418.1 |        2690.9 |    +272.8
+     9 |        2320.2 |        2656.0 |    +335.8
+    10 |        1997.8 |        2307.9 |    +310.1
+    11 |        1713.8 |        2043.9 |    +330.1
+    12 |        1864.1 |        2105.1 |    +241.0
+    13 |        1710.7 |        2052.7 |    +342.0
+    14 |        1939.8 |        2198.5 |    +258.7
+
+  How to read this: a decision such as keeping a patient waiting or placing them temporarily
+  can cost utility on the day itself. It pays off on later days, when the bed it kept free (or
+  freed) goes to a patient who gains more (e.g. a high-urgency patient or a preferred-home
+  placement). The BIP only scores today's snapshot, so it cannot see these later gains.
+  Realized gains also include the effect of later decisions, because the two runs' states diverge.
+==============================================================================================================
+[FIGURE SAVED]: worked example -> 'fig_nesy_decision_payoff.png'
+[FIGURE SAVED]: cumulative utility gap -> 'fig_cumulative_utility_gap.png'

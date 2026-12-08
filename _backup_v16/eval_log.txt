@@ -1,0 +1,52 @@
+================================================================================================
+  MULTI-SEED EVALUATION: 20 worlds x 14 days (paired, common random numbers)
+================================================================================================
+   seed 700006: BIP_technique   1366.8 | NeSy_greedy   1014.3 | NeSy_RL   1363.2
+   seed 700005: BIP_technique   1501.7 | NeSy_greedy    736.7 | NeSy_RL   1495.0
+   seed 700007: BIP_technique   1917.5 | NeSy_greedy   1784.2 | NeSy_RL   1873.3
+   seed 700003: BIP_technique   3212.6 | NeSy_greedy   3072.7 | NeSy_RL   3213.7
+   seed 700002: BIP_technique   2862.7 | NeSy_greedy   2252.2 | NeSy_RL   2847.4
+   seed 700008: BIP_technique   1701.2 | NeSy_greedy   1243.7 | NeSy_RL   1701.2
+   seed 700009: BIP_technique   2297.0 | NeSy_greedy   2101.8 | NeSy_RL   2295.2
+   seed 700000: BIP_technique   2469.4 | NeSy_greedy   2221.5 | NeSy_RL   2568.8
+   seed 700004: BIP_technique   2631.9 | NeSy_greedy   2395.9 | NeSy_RL   2636.4
+   seed 700001: BIP_technique   3075.6 | NeSy_greedy   2700.5 | NeSy_RL   3100.8
+   seed 700013: BIP_technique   2452.7 | NeSy_greedy   1570.7 | NeSy_RL   2447.7
+   seed 700010: BIP_technique   2514.5 | NeSy_greedy   2256.0 | NeSy_RL   2604.9
+   seed 700011: BIP_technique   3787.2 | NeSy_greedy   3383.8 | NeSy_RL   3786.2
+   seed 700019: BIP_technique   2580.3 | NeSy_greedy   2050.7 | NeSy_RL   2501.6
+   seed 700018: BIP_technique   2086.5 | NeSy_greedy   1811.7 | NeSy_RL   2079.1
+   seed 700014: BIP_technique   3073.1 | NeSy_greedy   2614.0 | NeSy_RL   3098.1
+   seed 700016: BIP_technique   3326.5 | NeSy_greedy   3221.6 | NeSy_RL   3322.5
+   seed 700015: BIP_technique   2564.0 | NeSy_greedy   2040.3 | NeSy_RL   2562.0
+   seed 700012: BIP_technique   2759.0 | NeSy_greedy   2328.1 | NeSy_RL   2764.8
+   seed 700017: BIP_technique   2982.9 | NeSy_greedy   3004.8 | NeSy_RL   2982.9
+
+[CSV EXPORT SUCCESS]: per-seed results saved to 'evaluation_results.csv'
+
+================================================================================================
+  MEAN OVER 20 WORLDS
+================================================================================================
+Metric                           | BIP_technique    | NeSy_greedy      | NeSy_RL         
+------------------------------------------------------------------------------------------------
+Total utility R (per world)      | 2558.2           | 2190.3           | 2562.2          
+Admissions                       | 54.0             | 52.7             | 54.0            
+  at preferred home              | 35.6             | 30.6             | 35.8            
+  temporary (non-preferred)      | 18.4             | 22.1             | 18.2            
+Transfers to preferred home      | 5.5              | 8.3              | 5.3             
+  within 5 days (cheaper)        | 5.0              | 7.1              | 4.8             
+High-urgency admissions          | 15.0             | 15.2             | 14.9            
+High-urgency wait at admission   | 72.9             | 72.1             | 73.1            
+Waiting cost                     | 3454.2           | 3478.8           | 3457.2          
+Abandonments                     | 3.2              | 2.9              | 3.1             
+Abandonment penalty              | 320.0            | 285.0            | 310.0           
+Placed at preferred NH (end)     | 76.2%            | 76.2%            | 76.0%           
+
+================================================================================================
+  PAIRED UTILITY DIFFERENCE VS BIP_technique (mean +/- 95% CI, per world)
+================================================================================================
+  NeSy_greedy   :   -367.9 +/-  105.4  (-14.38%) | better in 1/20 worlds | paired t-test p = 6.28e-07
+  NeSy_RL       :     +4.1 +/-   17.8  (+0.16%) | better in 7/20 worlds | paired t-test p = 0.637
+================================================================================================
+  Note: realized 14-day utility still truncates the payoff of decisions made
+  near the end of the horizon (e.g. a deferral on the last day is only charged its waiting cost).

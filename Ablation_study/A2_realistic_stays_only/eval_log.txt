@@ -1,0 +1,72 @@
+================================================================================================
+  MULTI-SEED EVALUATION: 40 worlds x 14 days (paired, common random numbers)
+================================================================================================
+   seed 700003: BIP_technique   2009.2 | NeSy_greedy   2036.0 | NeSy_RL   2089.5
+   seed 700005: BIP_technique   1590.4 | NeSy_greedy   1162.7 | NeSy_RL   1591.4
+   seed 700008: BIP_technique   2217.4 | NeSy_greedy   2054.8 | NeSy_RL   2225.2
+   seed 700004: BIP_technique   2484.9 | NeSy_greedy   1922.9 | NeSy_RL   2484.0
+   seed 700000: BIP_technique   1714.5 | NeSy_greedy   1594.7 | NeSy_RL   1748.4
+   seed 700006: BIP_technique   2439.2 | NeSy_greedy   2084.6 | NeSy_RL   2444.0
+   seed 700002: BIP_technique   2765.7 | NeSy_greedy   2594.0 | NeSy_RL   2749.4
+   seed 700009: BIP_technique   2710.1 | NeSy_greedy   2683.0 | NeSy_RL   2638.9
+   seed 700007: BIP_technique   2871.1 | NeSy_greedy   2666.3 | NeSy_RL   2813.0
+   seed 700001: BIP_technique   2405.8 | NeSy_greedy   2297.7 | NeSy_RL   2425.8
+   seed 700016: BIP_technique   2310.7 | NeSy_greedy   2159.5 | NeSy_RL   2198.0
+   seed 700011: BIP_technique   1677.6 | NeSy_greedy   2049.8 | NeSy_RL   1974.7
+   seed 700010: BIP_technique   1768.3 | NeSy_greedy   1742.6 | NeSy_RL   1797.4
+   seed 700017: BIP_technique   2242.9 | NeSy_greedy   2363.1 | NeSy_RL   2242.0
+   seed 700015: BIP_technique   1840.9 | NeSy_greedy   1657.5 | NeSy_RL   1850.3
+   seed 700012: BIP_technique   3483.5 | NeSy_greedy   3201.4 | NeSy_RL   3495.2
+   seed 700013: BIP_technique   2593.0 | NeSy_greedy   2399.9 | NeSy_RL   2602.7
+   seed 700014: BIP_technique   2981.9 | NeSy_greedy   2884.6 | NeSy_RL   2978.3
+   seed 700019: BIP_technique   2831.8 | NeSy_greedy   2714.6 | NeSy_RL   2786.9
+   seed 700018: BIP_technique   1852.8 | NeSy_greedy   1704.7 | NeSy_RL   1966.4
+   seed 700020: BIP_technique   2808.3 | NeSy_greedy   2846.3 | NeSy_RL   3174.2
+   seed 700023: BIP_technique   2227.3 | NeSy_greedy   2515.7 | NeSy_RL   2506.1
+   seed 700022: BIP_technique   2967.8 | NeSy_greedy   2647.4 | NeSy_RL   2892.9
+   seed 700024: BIP_technique   2329.8 | NeSy_greedy   2287.0 | NeSy_RL   2327.0
+   seed 700021: BIP_technique   2680.5 | NeSy_greedy   2293.5 | NeSy_RL   2652.2
+   seed 700027: BIP_technique   3652.4 | NeSy_greedy   3500.1 | NeSy_RL   3770.9
+   seed 700028: BIP_technique   2756.0 | NeSy_greedy   2572.7 | NeSy_RL   2772.2
+   seed 700025: BIP_technique   2879.8 | NeSy_greedy   2703.8 | NeSy_RL   2907.1
+   seed 700026: BIP_technique   3486.5 | NeSy_greedy   3101.3 | NeSy_RL   3345.2
+   seed 700029: BIP_technique   1743.3 | NeSy_greedy   1566.4 | NeSy_RL   1886.4
+   seed 700030: BIP_technique   2423.6 | NeSy_greedy   2304.6 | NeSy_RL   2422.3
+   seed 700031: BIP_technique   1775.8 | NeSy_greedy   1390.0 | NeSy_RL   1674.4
+   seed 700034: BIP_technique   2460.0 | NeSy_greedy   2044.7 | NeSy_RL   2484.4
+   seed 700032: BIP_technique   2369.7 | NeSy_greedy   2095.1 | NeSy_RL   2399.9
+   seed 700037: BIP_technique   1728.1 | NeSy_greedy   1687.1 | NeSy_RL   1734.5
+   seed 700033: BIP_technique   2791.8 | NeSy_greedy   2546.5 | NeSy_RL   2811.1
+   seed 700036: BIP_technique   2918.9 | NeSy_greedy   2784.6 | NeSy_RL   3080.3
+   seed 700035: BIP_technique   3245.1 | NeSy_greedy   3181.0 | NeSy_RL   3302.7
+   seed 700038: BIP_technique   2302.6 | NeSy_greedy   2368.6 | NeSy_RL   2177.1
+   seed 700039: BIP_technique   1812.6 | NeSy_greedy   1715.0 | NeSy_RL   1807.1
+
+[CSV EXPORT SUCCESS]: per-seed results saved to 'evaluation_results.csv'
+
+================================================================================================
+  MEAN OVER 40 WORLDS
+================================================================================================
+Metric                           | BIP_technique    | NeSy_greedy      | NeSy_RL         
+------------------------------------------------------------------------------------------------
+Total utility R (per world)      | 2453.8           | 2303.1           | 2480.7          
+Admissions                       | 52.0             | 48.8             | 51.9            
+  at preferred home              | 35.0             | 34.6             | 35.1            
+  temporary (non-preferred)      | 17.0             | 14.1             | 16.8            
+Transfers to preferred home      | 5.5              | 5.9              | 5.6             
+  within 5 days (cheaper)        | 4.5              | 5.1              | 5.0             
+High-urgency admissions          | 15.3             | 15.4             | 15.3            
+High-urgency wait at admission   | 71.5             | 70.9             | 71.5            
+Waiting cost                     | 3541.8           | 3622.9           | 3547.8          
+Abandonments                     | 2.8              | 2.8              | 2.8             
+Abandonment penalty              | 275.0            | 280.0            | 275.0           
+Placed at preferred NH (end)     | 75.0%            | 80.8%            | 75.5%           
+
+================================================================================================
+  PAIRED UTILITY DIFFERENCE VS BIP_technique (mean +/- 95% CI, per world)
+================================================================================================
+  NeSy_greedy   :   -150.6 +/-   59.0  (-6.14%) | better in 6/40 worlds | paired t-test p = 7.54e-06
+  NeSy_RL       :    +26.9 +/-   33.8  (+1.10%) | better in 24/40 worlds | paired t-test p = 0.115
+================================================================================================
+  Note: realized 14-day utility still truncates the payoff of decisions made
+  near the end of the horizon (e.g. a deferral on the last day is only charged its waiting cost).

@@ -1,0 +1,772 @@
+=====================================================================================
+ EXPERIMENT DETAILS: NEUROSYMBOLIC MASKED PPO WITH A ROLLING 7-DAY LOOKAHEAD
+ FOR NURSING-HOME WAITING-LIST ALLOCATION (NeSy_RL vs. MYOPIC BIP)
+=====================================================================================
+
+Source code: Attempt2/ (config.py, environment.py, symbolic_rules.py, bip_solver.py,
+ppo_agent.py, simulation.py, main.py, evaluate.py, plots.py) and
+Attempt2/Ablation_study/. Every number below is taken from config.py and the code, not
+from earlier design notes.
+
+Equations use LaTeX notation, so they can be pasted into a manuscript.
+
+-------------------------------------------------------------------------------------
+ CONTENTS
+-------------------------------------------------------------------------------------
+  1. Problem statement
+  2. Notation
+  3. Stochastic environment (simulation model)
+  4. Decision model: actions, symbolic rules and utility
+  5. Sequential decision problem (MDP formulation)
+  6. Baseline: myopic Binary Integer Program (BIP_technique)
+  7. Proposed method: NeSy_RL
+       7.1 State encoding
+       7.2 Pair-scoring actor-critic network
+       7.3 Symbolic masked sequential decoding
+       7.4 Training stage A: behaviour cloning from the BIP
+       7.5 Training stage B: PPO with a BIP-paired baseline
+       7.6 Decision time: 7-day rolling-horizon lookahead (MPC)
+  8. Experimental protocol
+  9. Evaluation metrics and statistics
+ 10. Ablation study
+ 11. Results
+ 12. Hyperparameter table
+ 13. Reproducibility and software
+ 14. Notes and limitations
+
+=====================================================================================
+ 1. PROBLEM STATEMENT
+=====================================================================================
+
+A regional coordinator manages one waiting list for N = 4 nursing homes (NH1..NH4),
+80 beds in total. Every day (decision epoch, \Delta = 1 day) the coordinator decides, for
+every patient in the system:
+
+  * waiting patient: keep them waiting, or admit them to a home with a free compatible bed
+    (permanent if that home is their preferred home, temporary otherwise);
+  * temporary resident (placed in a non-preferred home): stay, or transfer to the
+    preferred home when a compatible bed is free there;
+  * permanent resident (placed in the preferred home): stays; this is final.
+
+The system is overloaded (offered load \rho = 1.2). Demand is skewed: 75% of patients
+prefer NH4, which has the longest stays. Patients differ in urgency (low/high), care type
+(somatic/psychogeriatric) and waiting time, and waiting patients may abandon the list.
+
+The question is whether a policy that looks ahead (expected discharges, arrivals and
+abandonments) beats the standard myopic integer program, which optimises only today's
+utility on today's free beds.
+
+The proposed method, NeSy_RL, combines:
+  (i)   a neural actor-critic trained by behaviour cloning, then PPO;
+  (ii)  a symbolic layer (action masks, capacity-aware sequential decoding and
+        rule-based candidate plans) that guarantees feasibility;
+  (iii) a 7-day rolling-horizon lookahead: candidate plans for today are scored on
+        sampled futures, and only today's decisions are executed.
+
+=====================================================================================
+ 2. NOTATION
+=====================================================================================
+
+  t \in \{1,\dots,T\}         decision day (epoch); \Delta = 1 day
+  T = 14                      days per evaluated world
+  H = 7                       lookahead window (days)
+  n \in \{0,1,\dots,N\}       destination; n = 0 is "home / waiting list"; N = 4
+  B = 20                      beds per home (80 in total)
+  p                           patient index; P_0 = 100 queued at t = 1, plus a
+                              pre-allocated pool of 135 future arrivals
+                              (P_max = 235 tensor rows)
+  l_p \in \{0,\dots,N\}       current location of p (0 = waiting)
+  n^*_p \in \{1,\dots,N\}     the single preferred home of p
+  g_{pn} \ge 0                preference score; g_{pn^*_p} \sim U\{60,\dots,90\},
+                              g_{pn} = 0 for n \ne n^*_p
+  w_p                         waiting time of p (days)
+  k_p \in \{\text{low},\text{high}\}   urgency class
+  q_p \in \{S, PG\}           care type: somatic or psychogeriatric
+  \tau \in \{S, PG, F\}       bed type: somatic, psychogeriatric or flexible
+  c_{n\tau}(t)                free beds of type \tau in home n at the start of day t
+  c_n(t) = \sum_\tau c_{n\tau}(t)
+  o_n(t) = B - c_n(t)         occupied beds
+  x_{pn} \in \{0,1\}          decision: p goes to / stays at n today
+                              (equivalently a_p = n)
+  u_{pn}                      utility of decision (p, n) today
+  M_{pn} \in \{0,1\}          symbolic feasibility mask
+  R_t                         immediate reward of day t
+
+Patient status: NOT_ARRIVED, WAITING, PLACED or LEFT. A placed patient is temporary if
+l_p \ne n^*_p and permanent if l_p = n^*_p.
+
+=====================================================================================
+ 3. STOCHASTIC ENVIRONMENT (environment.py, config.py)
+=====================================================================================
+
+3.1 Capacity and bed types
+--------------------------
+Each home has B = 20 beds with fixed types (somatic, PG, flexible):
+
+  NH1 (rehabilitation): (14, 2, 4)
+  NH2:                  ( 8, 8, 4)
+  NH3:                  ( 6,10, 4)
+  NH4:                  ( 8, 8, 4)
+
+A patient of care type q may use a bed of type q or a flexible bed. A dedicated bed is
+used before a flexible one. The free beds that patient p can use in home n are
+
+  \tilde c_n(q_p) = c_{n,q_p}(t) + c_{n,F}(t).
+
+At t = 1, 5 randomly chosen beds per home are free (20 in total). Every other bed holds a
+"background" resident part-way through a stay.
+
+3.2 Lengths of stay (LOS)
+-------------------------
+Mean LOS per home: \overline{LOS} = (18, 26, 34, 42) days.
+
+  * NH1, rehabilitation: planned stays, L \sim U\{12,\dots,24\} days. The planned discharge
+    day is known from admission on, and the planner may use it.
+
+  * NH2-NH4, long-term care: Gamma-distributed stays with shape \kappa = 2 and scale
+    \beta_n = \overline{LOS}_n / \kappa:
+
+        L \sim \mathrm{Gamma}(\kappa = 2, \beta_n), \qquad
+        L_{\text{days}} = \max\big(1, \lceil F^{-1}_{n}(u) \rceil\big), \; u \sim U(0,1).
+
+    Because \kappa > 1, the discharge hazard rises with time already spent. The actual
+    discharge day is hidden from the planner. The planner knows only the distribution and
+    each resident's elapsed stay a.
+
+  Probability that an occupied bed is free within d days, for a long-term resident with
+  elapsed stay a:
+
+        \Pr(\text{free within } d \mid a) = \frac{F_n(a+d) - F_n(a)}{1 - F_n(a)},
+
+  and for NH1, \mathbf 1[\text{planned end} \le t + d].
+
+  Expected discharges and expected capacity, used in the state features and the deferral
+  rule:
+
+        \mathbb E[D_n(d)] = \sum_{b \in \text{occupied}(n)} \Pr(\text{bed } b \text{ free within } d),
+        \qquad
+        \mathbb E[C_n(H)] = c_n(t) + \mathbb E[D_n(H)].
+
+  Initial background residents (stationary picture of a home that has been running a long
+  time):
+        NH1:    L \sim U\{12..24\},                          elapsed = \lfloor U\cdot L \rfloor
+        NH2-4:  L \sim \mathrm{Gamma}(\kappa+1, \beta_n)  (length-biased),  elapsed = \lfloor U\cdot L \rfloor
+
+  The reference discharge rates \mu_n = 1/\overline{LOS}_n give daily probabilities
+  1 - e^{-\mu_n} = (0.054, 0.038, 0.029, 0.024). These are used only when realistic stays
+  are switched off in the ablation study (Section 10).
+
+3.3 Arrivals
+------------
+Offered load \rho = 1.2 sets the Poisson arrival rate:
+
+        \lambda = \rho \, B_{\text{tot}} \, \bar\mu = 1.2 \cdot 80 \cdot \tfrac{1}{30} = 3.2 \text{ patients/day},
+        \qquad A_t \sim \mathrm{Poisson}(\lambda).
+
+Each arriving patient (and each of the 100 initial patients) gets:
+        preferred home  n^* \sim \pi = (0.05, 0.10, 0.10, 0.75)
+        preference      g_{pn^*} \sim U\{60,\dots,90\}
+        urgency         k \sim (\text{low } 0.8, \text{high } 0.2)
+        care type       q \sim (S\ 0.6, PG\ 0.4)
+        waiting time    w_p = 0 at arrival.
+
+The 100 initial patients have waiting times w_p \sim U\{1,\dots,179\} days. All patients
+start at l_p = 0. The initial queue (waiting times, preferences, urgency, care types) is
+drawn once with seed 42 and is the same in every world. Worlds differ in initial free beds,
+residents' stays, all LOS draws, arrivals and abandonments.
+
+Expected arrivals preferring home n within H days: \lambda H \pi_n (22.4 in total;
+16.8 for NH4).
+
+3.4 Abandonment (reneging)
+--------------------------
+Patience runs out with waiting time. The hazard and daily probability are
+
+        \theta(w) = \theta_0 \left(1 + \frac{w}{30}\right), \qquad \theta_0 = \frac{1}{1460} \text{ day}^{-1},
+
+        \Pr(\text{abandon on day } t \mid w) = 1 - e^{-\theta(w)\Delta}.
+
+This gives about 0.07%/day at w = 0, 0.27%/day at w = 90 and 0.48%/day at w = 180.
+Each abandonment costs P_{ab} = 100.
+
+3.5 Order of events within a day
+--------------------------------
+  1. Decisions x^t are taken on the start-of-day state s_t, and u_{pn}(s_t) is scored.
+  2. Admissions and transfers are executed. A transferred resident's old bed is released
+     only after all moves, so it cannot be reused within the same epoch.
+  3. w_p \leftarrow w_p + 1 for every patient still waiting.
+  4. Abandonments are drawn with \theta(w_p).
+  5. Residents whose stay ends leave (bed free from the next day).
+  6. t \leftarrow t + 1; new arrivals join with w_p = 0.
+
+3.6 Common random numbers (CRN)
+-------------------------------
+A world (seed \omega) fixes:
+  * the initial bed occupancy and residents' remaining stays;
+  * a uniform draw u_{pn} for every (patient, home) pair, so that patient p admitted to
+    home n stays equally long under every policy;
+  * all future arrivals and their attributes;
+  * the abandonment uniforms U^{ab}_{t,p}.
+
+All compared policies run on the same world. Outcome differences therefore come from
+decisions only, and comparisons are paired by world.
+
+=====================================================================================
+ 4. DECISION MODEL: ACTIONS, SYMBOLIC RULES AND UTILITY
+=====================================================================================
+
+4.1 Action
+----------
+One destination per active patient: a_p \in \{0,\dots,N\}, i.e. x_{pn} = \mathbf 1[a_p = n]
+with \sum_n x_{pn} = 1. Staying put is a_p = l_p.
+
+4.2 Symbolic mask M_{pn}(t) (symbolic_rules.py)
+-----------------------------------------------
+With \tilde c_n the residual compatible capacity:
+
+  M_{pn} = 0  if  n \ne 0,\ n \ne l_p,\ \tilde c_n(q_p) \le 0         (capacity + bed type)
+  M_{pn} = 0  if  l_p \ne 0,\ n = 0                                   (no return home)
+  M_{pn} = 0  if  l_p \notin \{0, n^*_p\},\ n \notin \{l_p, n^*_p\}   (no temporary -> temporary)
+  M_{pn} = 0  if  l_p = n^*_p,\ n \ne l_p                             (permanent is final)
+  M_{pn} = 1  otherwise.
+
+Transfer priority rule (TRANSFER_PRIORITY = True): a free bed at home n goes first to
+temporary residents who prefer n, before any waiting patient. During sequential decoding
+this is enforced as follows: if a temporary resident's preferred home still has a
+compatible free bed when it is their turn, "stay" is masked out (M_{p,l_p} = 0), so they
+must transfer.
+
+4.3 Utility u_{pn}(l_p, w_p, k_p)
+---------------------------------
+Constants:
+  admission weight for waiting time       \alpha = 0.1
+  urgency admission bonus                 b_k = (0, 80)          for (low, high)
+  daily waiting cost                      c_k = (3, 25)          for (low, high);
+                                          high urgency = waiting in a hospital bed
+  preferred-home bonus                    B_{pref} = 40
+  transfer cost                           K_{temp} = 5           (5 also inside the 5-day
+                                          "early" window, so the window has no effect)
+  daily cost of a temporary bed           c^{temp}_k = (2, 1)    for (low, high)
+  forbidden-move penalty                  K = 1000
+
+Waiting patient (l_p = 0):
+
+  u_{pn} = \begin{cases}
+     g_{pn^*} + \alpha w_p + b_{k_p} + B_{pref} & n = n^*_p \quad\text{(permanent admission)}\\
+     \alpha w_p + b_{k_p}                       & n \ne 0,\ n \ne n^*_p \quad\text{(temporary admission)}\\
+     -c_{k_p}                                   & n = 0 \quad\text{(one more day waiting)}
+  \end{cases}
+
+Temporary resident (l_p \notin \{0, n^*_p\}):
+
+  u_{pn} = \begin{cases}
+     -c^{temp}_{k_p}                        & n = l_p \quad\text{(one more day in temporary bed)}\\
+     g_{pn^*} + B_{pref} - K_{temp}         & n = n^*_p \quad\text{(transfer to preferred home)}\\
+     -K                                     & \text{otherwise (forbidden)}
+  \end{cases}
+
+Permanent resident (l_p = n^*_p):  u_{p,l_p} = 0, and u_{pn} = -K for n \ne l_p.
+
+4.4 Immediate reward
+--------------------
+
+  R_t(x) = \sum_p \sum_n u_{pn}\, x_{pn} \;-\; P_{ab}\cdot |\mathcal{A}^{ab}_t|,
+
+where \mathcal{A}^{ab}_t is the set of patients who abandon overnight after day t's
+decisions (ABANDONMENT_IN_REWARD = True). The same R_t is used for PPO training, for
+scoring lookahead futures and for evaluation. Each policy's performance is the
+undiscounted sum G = \sum_{t=1}^{T} R_t.
+
+=====================================================================================
+ 5. SEQUENTIAL DECISION PROBLEM (MDP FORMULATION)
+=====================================================================================
+
+  State     s_t = \big(\{l_p, w_p, k_p, q_p, g_{p\cdot}, \text{status}_p\}_p,\
+                  \text{bed occupancy and types},\ \text{elapsed stays},\
+                  \text{planned NH1 discharge days}\big)
+            Hidden from the policy: future arrivals, long-term discharge days and the
+            LOS draws of future admissions.
+  Action    x_t \in \mathcal X(s_t) = \{x \in \{0,1\}^{P\times(N+1)} : \sum_n x_{pn}=1,\ x \le M(s_t),
+            \text{bed-type capacity}\}
+  Transition s_{t+1} \sim \mathcal P(\cdot \mid s_t, x_t): Section 3.5
+  Reward    R_t(s_t, x_t, \xi_t): Section 4.4
+  Objective (continuing task)  \max_\pi \ \mathbb E\Big[\sum_{t \ge 1} \gamma^{t-1} R_t\Big], \quad \gamma = 0.99.
+
+The waiting list never ends. A 14-day rollout or evaluation window is a truncation, not a
+terminal state. This is why PPO bootstraps the value at the end of each rollout
+(Section 7.5).
+
+=====================================================================================
+ 6. BASELINE: MYOPIC BINARY INTEGER PROGRAM, "BIP_technique" (bip_solver.py)
+=====================================================================================
+
+Each day the BIP solves, on the current snapshot only (no expected discharges, arrivals or
+abandonments):
+
+  \max_{x}\ \sum_{p \in \mathcal P_t}\sum_{n=0}^{N} u_{pn}\, x_{pn}
+
+  s.t.
+  (1) \sum_{n} x_{pn} = 1                                       \forall p        (one action each)
+  (2) \sum_{p:\ l_p\ne n,\ q_p = S}  x_{pn} \le c_{nS} + c_{nF}    \forall n \ge 1  (somatic inflow)
+  (3) \sum_{p:\ l_p\ne n,\ q_p = PG} x_{pn} \le c_{nPG} + c_{nF}   \forall n \ge 1  (PG inflow)
+  (4) \sum_{p:\ l_p\ne n}            x_{pn} \le c_{nS} + c_{nPG} + c_{nF} - h_n
+                                                                \forall n \ge 1  (total inflow)
+  (5) \sum_{p \in \mathcal T_n} x_{pn} \ \ge\ \nu_n               \forall n \ge 1  (transfer priority)
+  (6) x_{pn} \le M_{pn},\quad x_{pn} \in \{0,1\}.
+
+Here:
+  * \mathcal P_t is the set of active (waiting or placed) patients.
+  * For two care types, constraints (2)-(4) are exactly the conditions for a valid
+    bed-type matching.
+  * \mathcal T_n is the set of temporary residents who prefer n, with t_S somatic and
+    t_{PG} psychogeriatric members.
+  * \nu_n is the largest number of them that the free compatible beds can take:
+
+    \nu_n = \min\big(t_S + t_{PG},\ \min(t_S, c_{nS}+c_{nF}) + \min(t_{PG}, c_{nPG}+c_{nF}),
+            \ \min(t_S, c_{nS}) + \min(t_{PG}, c_{nPG}) + c_{nF},\ c_{n}-h_n\big).
+
+  * h_n = 0 for the plain BIP. h_n \ge 0 is used only by the "hold" candidate
+    (Section 7.6).
+
+Optional extra constraints, used only to build NeSy_RL's symbolic candidate plans:
+  force_wait(p):        x_{pn} = 0 for n \ge 1
+  forbid_temporary(p):  x_{pn} = 0 for n \notin \{0, n^*_p\}
+  reserve_flex:         waiting somatic patients may use only dedicated somatic beds:
+                        \sum_{p: l_p = 0, q_p = S} x_{pn} \le c_{nS}
+
+Solver: SciPy scipy.optimize.milp (HiGHS branch-and-bound), solved to optimality each day.
+
+=====================================================================================
+ 7. PROPOSED METHOD: NeSy_RL (ppo_agent.py, symbolic_rules.py)
+=====================================================================================
+
+7.1 State encoding s_t (construct_state_tensor)
+-----------------------------------------------
+Per patient p (21 features). Inactive rows (not arrived or left) are all zero, so future
+arrivals are not leaked:
+
+  z_p = [ 1_wait, 1_placed, 1_temp, w_p/365 (waiting only),
+          onehot(k_p) (2), g_{p1..pN}/100 (4), onehot(n^*_p) (4), onehot(l_p) (5),
+          1_early-transfer-window, 1[q_p = PG] ]
+
+Per home n (7 features):
+
+  h_n = [ c_{nS}/B, c_{nPG}/B, c_{nF}/B,
+          \mathbb E[D_n(1)]/B,                      expected discharges tomorrow
+          \mathbb E[C_n(7)]/B,                      expected 7-day capacity
+          \lambda\cdot 7\cdot \pi_n / B,            expected arrivals preferring n
+          \overline{LOS}_n / 60 ]
+
+Global (1 feature): \lambda \cdot 7 / 80.
+
+There is no "days left" feature, because the task is continuing. Total input dimension:
+235\cdot 21 + 4\cdot 7 + 1 = 4964.
+
+7.2 Pair-scoring actor-critic (MaskedActorCritic)
+-------------------------------------------------
+One shared network scores every (patient, home) pair, so the policy generalises over
+patients and homes:
+
+  e_p = \phi([z_p, glob])            \phi: 22 \to 64 \to 64      (ReLU)
+  \eta_n = \psi(h_n)                 \psi: 7 \to 32              (ReLU)
+
+  \ell_{pn} = f\big(e_p, \eta_n, g_{pn}/100, \mathbf 1[n = n^*_p], \mathbf 1[n = l_p]\big),
+             f: 99 \to 64 \to 1     (n = 1..N)
+  \ell_{p0} = w^\top e_p + b        ("keep waiting" logit, linear head)
+
+Critic. It has its own patient encoder e^c_p (22 \to 64 \to 64), so that fitting
+long-run values does not disturb the actor's features. With A the set of active patients:
+
+  V(s) = \mathrm{MLP}\Big(\tfrac{1}{|A|}\sum_{p\in A} e^c_p,\ \tfrac{1}{P_{max}}\sum_{p\in A} e^c_p,\
+                          [h_1,\dots,h_N],\ glob\Big),      \mathrm{MLP}: 157 \to 128 \to 1.
+
+7.3 Symbolic masked sequential decoding (decode_allocation)
+-----------------------------------------------------------
+Patients are decided one at a time in a fixed symbolic priority order:
+  1. temporary residents, by urgency (descending);
+  2. waiting patients, by (urgency desc, waiting time desc);
+  3. permanent residents.
+
+Each patient's mask uses the residual capacity left by the patients decided before them:
+
+  \tilde c_{n\tau} \leftarrow \tilde c_{n\tau} - \mathbf 1[a_{p'} = n,\ l_{p'} \ne n,\ \text{bed } \tau
+                     \text{ used by } p']  \quad \text{for all earlier } p'.
+
+This guarantees \sum_p x_{pn} \le c_n(t) per bed type. The policy factorises as
+
+  \pi_\theta(a \mid s) = \prod_{p} \mathrm{softmax}\big(\ell_p + \log M_p\big)_{a_p},
+
+with masked logits set to -10^9. The joint log-probability is therefore exact, as PPO
+needs. Training samples a_p from this distribution; the greedy policy takes the argmax.
+Every NeSy_RL action is feasible by construction.
+
+7.4 Training stage A: behaviour cloning (BC) warm start
+-------------------------------------------------------
+Data: 300 rollouts \times 14 days = 4200 (state, BIP action) pairs. Each rollout starts
+after W \sim U\{0,\dots,7\} warm-up days played by the BIP, so the actor also sees
+later-day states (temporary residents, shorter queues). Seeds 500000 + i.
+
+Loss: negative log-likelihood of the BIP action under the same sequential masks
+(transfer-priority masking is not applied when replaying BIP actions):
+
+  \mathcal L_{BC}(\theta) = -\frac{1}{|\mathcal D|}\sum_{(s,a)\in\mathcal D}\sum_{p}
+        \log \pi_\theta\big(a^{BIP}_p \mid s, M_p\big).
+
+Settings: Adam, lr 3\times10^{-4}, batch 64, 60 epochs, gradient-norm clip 1.0.
+
+7.5 Training stage B: PPO with a BIP-paired baseline
+----------------------------------------------------
+Rollouts: 14-day windows with a random warm start W \sim U\{0..7\} (BIP-run days).
+Each PPO update uses 32 episodes. There are 6400 episodes in total, so 200 updates.
+Seeds 10000 + 100\cdot\text{update} + i.
+
+Variance reduction with a paired BIP baseline (PPO_BIP_BASELINE = True): each training
+episode is also played by the BIP from the same start state with the same random events
+(CRN). The agent is trained on the reward difference
+
+  \tilde r_t = \frac{R_t(s_t, a_t) - R_t^{BIP}}{10^4}.
+
+R_t^{BIP} does not depend on the agent's actions, so the optimal policy is unchanged.
+World luck (discharges, arrivals, abandonments) largely cancels out.
+
+Generalised advantage estimation, with bootstrap at truncation (V(s_T) estimated, not 0):
+
+  \delta_t = \tilde r_t + \gamma V_\theta(s_{t+1}) - V_\theta(s_t),
+  \hat A_t = \sum_{l=0}^{T-t-1} (\gamma\lambda_{GAE})^l \delta_{t+l},
+  \hat R_t = \hat A_t + V_\theta(s_t),
+  with \gamma = 0.99 and \lambda_{GAE} = 0.95. Advantages are normalised per batch to zero
+  mean and unit standard deviation.
+
+Clipped PPO objective (4 full-batch epochs per update):
+
+  \rho_t(\theta) = \exp\big(\log\pi_\theta(a_t\mid s_t) - \log\pi_{\theta_{old}}(a_t\mid s_t)\big)
+
+  \mathcal L(\theta) = -\mathbb E_t\big[\min(\rho_t \hat A_t,\ \mathrm{clip}(\rho_t, 1-\epsilon, 1+\epsilon)\hat A_t)\big]
+        + c_v\,\mathbb E_t\big[(V_\theta(s_t) - \hat R_t)^2\big]
+        - \beta\,\mathbb E_t\big[\textstyle\sum_p \mathcal H(\pi_\theta(\cdot\mid s_t, M_p))\big]
+
+  \epsilon = 0.2, c_v = 0.5, \beta = 0.01. Adam, lr 5\times10^{-5}, gradient-norm clip 0.5.
+
+Model selection: every 20 updates, the greedy policy is scored on 8 held-out validation
+worlds (seeds 900000-900007) by its undiscounted 14-day reward:
+
+  \bar G(\theta) = \frac{1}{8}\sum_{j=1}^{8}\sum_{t=1}^{14} R_t\big(\arg\max \pi_\theta\big),
+  \qquad \theta^\star = \arg\max_{\text{checkpoints, incl. post-BC}} \bar G(\theta).
+
+\theta^\star is saved to nesy_policy.pt.
+
+7.6 Decision time: 7-day rolling-horizon lookahead (plan_horizon)
+-----------------------------------------------------------------
+At every real day t, NeSy_RL:
+
+(a) Builds a set of candidate plans for today (duplicates removed):
+
+    \mathcal X_t = \{ x^{BIP}_t,\ \arg\max\pi_{\theta^\star},\ x^{(1..6)} \sim \pi_{\theta^\star},
+                     x^{defer},\ x^{reserve},\ x^{flex},\ x^{hold} \}
+
+    The four symbolic (rule-based) plans are BIP re-solves with one extra rule:
+
+    * defer: keep a waiting patient waiting instead of placing them temporarily, if a
+      compatible bed at their preferred home is expected soon. For a patient p whom the BIP
+      sends to n \ne n^*_p:
+
+        r_p    = #(temporary residents with the same n^* and care type)
+                 + #(waiting rivals with the same n^* and care type and higher u_{\cdot n^*})
+        need_p = r_p + 1 - \tilde c_{n^*}(q_p)
+        \hat d_p = \min\{h \le H : \mathbb E[\text{compatible beds freed at } n^* \text{ within } h] \ge need_p\}
+                 (\hat d_p = 0 if need_p \le 0; \infty if no such h exists)
+
+      Defer p if \hat d_p \le H and (c_{k_p} - \alpha - c^{temp}_{k_p})\,\hat d_p < K_{temp}.
+      In words: waiting until the preferred bed frees is cheaper than "temporary now,
+      transfer later". The BIP is then re-solved with force_wait = deferred patients.
+
+    * reserve: low-urgency waiting patients may only be admitted to their preferred home
+      today (no temporary beds). Beds are kept for patients who prefer that home.
+
+    * flex: waiting somatic patients may not use flexible beds today. Flexible beds are kept
+      for PG patients, whose dedicated beds are scarcer.
+
+    * hold: if the BIP leaves no high-urgency patient waiting, keep one bed empty today in
+      the home with the most free beds. It is kept for a high-urgency arrival
+      (\lambda \cdot 0.2 = 0.64 expected per day), whose waiting costs 25/day.
+
+(b) Samples S = 32 futures for days t..t+H-1 using only information the planner has.
+    For each scenario s:
+      * redraw the LOS draws of future admissions, and the discharge day of every
+        long-term resident from L \mid L > a via the conditional inverse CDF:
+            L = F_n^{-1}\big(F_n(a) + u\,(1 - F_n(a))\big);
+        planned NH1 discharges are kept, since they are known in reality;
+      * sample arrivals A_{t+h} \sim \mathrm{Poisson}(\lambda) for h = 1..H, with fresh
+        attributes;
+      * sample abandonment uniforms.
+    The true future is never used. All candidates share the same S scenarios (CRN inside
+    the planner).
+
+(c) Scores each candidate x: apply x today, then let the base policy (the BIP,
+    ROLLOUT_BASE_POLICY = "bip") decide days 2..H in the scenario:
+
+      J_s(x) = R_t(x;\,\xi^s_t) + \sum_{h=1}^{H-1}\gamma^h\, R_{t+h}\big(x^{BIP}_{t+h};\,\xi^s_{t+h}\big),
+      \qquad \bar J(x) = \frac{1}{S}\sum_{s=1}^{S} J_s(x).
+
+(d) Robust (statistically guarded) selection against the BIP plan:
+
+      x^\dagger = \arg\max_{x\in\mathcal X_t} \bar J(x), \qquad
+      \Delta_s = J_s(x^\dagger) - J_s(x^{BIP}_t),
+
+      x^{NeSy}_t = \begin{cases} x^\dagger & \bar\Delta > z\cdot \mathrm{SE}(\Delta), \ \ z = 1\\
+                                 x^{BIP}_t & \text{otherwise,} \end{cases}
+      \qquad \mathrm{SE}(\Delta) = \frac{\mathrm{sd}(\Delta_1..\Delta_S)}{\sqrt S}.
+
+    So NeSy_RL departs from the BIP only when the sampled 7-day gain is larger than one
+    standard error.
+
+(e) Executes only today's decisions x^{NeSy}_t, advances the real world one day, and
+    re-plans the next day. The 7-day window rolls forward; it is not an episode end.
+
+Random numbers for planning: rng seed 42\cdot1000 + t in main.py, and
+\omega\cdot100 + t (t counted from 0) in evaluate.py.
+
+=====================================================================================
+ 8. EXPERIMENTAL PROTOCOL
+=====================================================================================
+
+8.1 Compared policies
+---------------------
+  BIP_technique   myopic snapshot BIP, re-solved every day (Section 6)
+  NeSy_RL         trained actor + symbolic masks + symbolic candidates + 7-day lookahead
+  NeSy_greedy     ablation of the lookahead: \arg\max\pi_{\theta^\star} with symbolic
+                  decoding only, no lookahead and no candidate plans
+
+  Note: the evaluate.py in Attempt2/ currently lists only BIP_technique and NeSy_RL.
+  The stored eval_log.txt (and the ablation copies of evaluate.py) also include
+  NeSy_greedy. To regenerate the NeSy_greedy column, restore it in Attempt2/evaluate.py.
+
+8.2 Pipelines
+-------------
+  main.py
+    1. Train (BC, then PPO) or load nesy_policy.pt (RETRAIN_POLICY = False reuses it).
+    2. One world (seed 42), T = 14 days, BIP and NeSy_RL side by side on the same world.
+    3. Daily comparison log, list of days where NeSy_RL chose a different plan, 14-day
+       summary table, a worked patient-level example, and two figures:
+       fig_nesy_decision_payoff.png, fig_cumulative_utility_gap.png.
+    4. CSV output: simulation_summary.csv, patient_allocations.csv. Log: run_log.txt.
+
+  evaluate.py
+    40 independent worlds (seeds 700000-700039), T = 14 days each, paired by CRN, run in
+    parallel processes. Output: evaluation_results.csv, eval_log.txt.
+
+  Seed sets are disjoint:
+    PPO training 10000+, BC 500000+, evaluation 700000+, validation 900000+.
+
+=====================================================================================
+ 9. EVALUATION METRICS AND STATISTICS
+=====================================================================================
+
+Per world \omega and policy \pi (sums over t = 1..T):
+  * Total utility (primary)        G^\pi(\omega) = \sum_t R_t
+  * Admissions: total, at the preferred home, temporary
+  * Transfers to the preferred home (and those within 5 days of the temporary placement)
+  * High-urgency admissions, and their mean waiting time at admission
+  * Waiting cost                   \sum_t \sum_{p \text{ waiting}, a_p = 0} c_{k_p}
+  * Abandonments and the abandonment penalty
+  * Share of placed patients who are in their preferred home at the end
+
+Paired comparison against the BIP over W = 40 worlds:
+
+  \Delta_\omega = G^{NeSy}(\omega) - G^{BIP}(\omega),
+
+  \bar\Delta \pm t_{0.975,\,W-1}\,\frac{s_\Delta}{\sqrt W}       (95% CI)
+
+  The relative gain is \bar\Delta / |\bar G^{BIP}|. We also report a one-sample (paired)
+  t-test of H_0: \mathbb E[\Delta] = 0, and the win count \#\{\omega : \Delta_\omega > 0\}.
+
+=====================================================================================
+ 10. ABLATION STUDY (Ablation_study/)
+=====================================================================================
+
+Purpose: measure how much of NeSy_RL's gain each of three realistic features creates on
+its own. Each ablation is a separate copy of the code with its own config switches. Each
+retrains its own policy (BC + PPO, same hyperparameters) and is evaluated on the same 40
+seeds with all three policies.
+
+Switches (config.py in each folder):
+
+  Point 1, ENABLE_BED_TYPES
+      on:  somatic / PG / flexible beds as in Section 3.1
+      off: all 20 beds of every home are flexible (care type is irrelevant), and the
+           "flex" candidate is disabled
+  Point 2, ENABLE_REALISTIC_LOS
+      on:  planned rehabilitation stays in NH1 + Gamma(2) long-term stays (Section 3.2)
+      off: memoryless stays in every home: L = \max(1, \lceil \mathrm{Exp}(\overline{LOS}_n)\rceil),
+           with daily discharge probability 1 - e^{-1/\overline{LOS}_n} and no planned dates;
+           \Pr(\text{free within } d) = 1 - e^{-d/\overline{LOS}_n}
+  Point 4, ENABLE_URGENT_HOSPITAL
+      on:  urgency mix (0.8, 0.2), waiting cost c_k = (3, 25)/day
+           (urgent patients waiting in a hospital bed)
+      off: urgency mix (0.9, 0.1), waiting cost c_k = (3, 5)/day
+
+  Setting                     | pt1 | pt2 | pt4 | Folder
+  ----------------------------+-----+-----+-----+-----------------------------------
+  None (reference)            | off | off | off | Attempt2/_backup_v17
+  A1 bed types only           | on  | off | off | Ablation_study/A1_bed_types_only
+  A2 realistic stays only     | off | on  | off | Ablation_study/A2_realistic_stays_only
+  A4 urgent hospital only     | off | off | on  | Ablation_study/A4_urgent_hospital_only
+  All three (full model)      | on  | on  | on  | Attempt2/
+
+Run: zsh Ablation_study/run_ablations.sh. This trains the three ablations in parallel, then
+runs each 40-world evaluation and writes ablation_summary.txt (summarize.py).
+
+=====================================================================================
+ 11. RESULTS (from eval_log.txt, run_log.txt, ablation_summary.txt)
+=====================================================================================
+
+11.1 Main result: 40 worlds x 14 days, mean per world
+-----------------------------------------------------
+Metric                          | BIP_technique | NeSy_greedy | NeSy_RL
+--------------------------------+---------------+-------------+---------
+Total utility R                 |   1680.7      |   2287.6    |  2558.6
+Admissions                      |     52.1      |     48.3    |    50.9
+  at preferred home             |     32.9      |     26.2    |    26.9
+  temporary (non-preferred)     |     19.2      |     22.1    |    24.1
+Transfers to preferred home     |      5.2      |      8.3    |     8.0
+  within 5 days                 |      4.5      |      4.7    |     5.5
+High-urgency admissions         |     30.7      |     32.7    |    32.8
+High-urgency wait at admission  |     63.5      |     58.5    |    58.3
+Waiting cost                    |   5229.1      |   4180.7    |  4041.8
+Abandonments                    |      3.0      |      3.1    |     2.9
+Abandonment penalty             |    297.5      |    310.0    |   290.0
+Placed at preferred NH (end)    |    70.4%      |    71.2%    |   67.6%
+
+Paired difference vs BIP_technique (mean +/- 95% CI per world):
+  NeSy_greedy : +606.8 +/- 149.9 (+36.11%), better in 38/40 worlds, p = 5.32e-10
+  NeSy_RL     : +877.9 +/- 162.7 (+52.23%), better in 38/40 worlds, p = 2.01e-13
+
+What drives the gain: NeSy_RL makes slightly fewer and more temporary admissions, but
+admits high-urgency patients sooner (58.3 vs 63.5 days waited) and more often (32.8 vs
+30.7). It uses temporary placement followed by transfer (8.0 vs 5.2 transfers). This cuts
+waiting cost by about 23% (4041.8 vs 5229.1). The lookahead adds +271 over the greedy
+actor alone (2558.6 vs 2287.6).
+
+11.2 Single illustrative world (main.py, seed 42, 14 days)
+----------------------------------------------------------
+Total utility: BIP 1939.8 vs NeSy_RL 2198.5 (+258.7, +13.3%).
+NeSy_RL chose a different plan from the BIP on 9 of 14 days (days 1, 3, 5, 6, 7, 9, 10,
+11, 12). Chosen plans: PPO-sampled (day 1), greedy actor (days 3, 5, 9-12) and symbolic
+reserve (days 6-7).
+Waiting cost: 4608 (BIP) vs 3915 (NeSy_RL). Transfers to the preferred home: 5 vs 9.
+Abandonments: 3 vs 4.
+
+11.3 Ablation: paired utility difference vs BIP (40 worlds, 14 days)
+--------------------------------------------------------------------
+Setting                 |pt1|pt2|pt4|   BIP  | NeSy_greedy vs BIP      | NeSy_RL vs BIP          | wins | p
+------------------------+---+---+---+--------+-------------------------+-------------------------+------+---------
+None (reference)        | - | - | - | 2677.9 | -203.8 +/-  48.7 (-7.6%)|   -2.0 +/-  15.4 (-0.1%)| 18/40| 0.799
+A1 bed types only       |on |off|off| 2688.9 | -249.8 +/-  92.1 (-9.3%)|  +28.9 +/-  43.7 (+1.1%)| 23/40| 0.189
+A2 realistic stays only |off|on |off| 2453.8 | -150.6 +/-  59.0 (-6.1%)|  +26.9 +/-  33.8 (+1.1%)| 24/40| 0.115
+A4 urgent hospital only |off|off|on | 2909.2 | +579.1 +/- 150.2(+19.9%)| +529.9 +/- 156.9 (+18.2%)| 34/40| 3.67e-08
+All three (full model)  |on |on |on | 1680.7 | +606.8 +/- 149.9(+36.1%)| +877.9 +/- 162.7 (+52.2%)| 38/40| 2.01e-13
+
+(wins and p refer to NeSy_RL vs BIP)
+
+Interpretation:
+  * In the simplified setting the myopic BIP is already near-optimal. NeSy_RL matches it
+    (-2.0, n.s.), because the BIP-anchored guard falls back to the BIP plan. The greedy
+    actor alone is worse.
+  * Bed types alone or realistic stays alone give small gains that are not significant.
+  * Costly urgent waiting (point 4) is the main single driver (+18%).
+  * The three features together give the largest gain (+52%). This is more than the sum
+    of the single-feature gains, which indicates an interaction: scarce typed beds and
+    informative elapsed stays make lookahead more valuable when urgent waiting is
+    expensive.
+
+=====================================================================================
+ 12. HYPERPARAMETER TABLE
+=====================================================================================
+
+System
+  Homes N / beds per home B / total            4 / 20 / 80
+  Initial queue P_0 / initial free beds        100 / 5 per home
+  Offered load rho / arrival rate lambda       1.2 / 3.2 per day
+  Mean LOS per home (days)                     18, 26, 34, 42
+  NH1 rehab LOS                                U{12..24}, planned
+  Long-term LOS                                Gamma(shape 2, mean LOS_n)
+  Abandonment hazard                           theta_0 (1 + w/30), theta_0 = 1/1460
+  Preferred-home mix pi                        (0.05, 0.10, 0.10, 0.75)
+  Preference score                             U{60..90}
+  Urgency mix (low, high)                      (0.8, 0.2)
+  Care-type mix (S, PG)                        (0.6, 0.4)
+  Bed types per home (S, PG, F)                (14,2,4), (8,8,4), (6,10,4), (8,8,4)
+  Initial waiting time                         U{1..179} days
+
+Utility / reward
+  alpha (waiting-time weight)                  0.1
+  Urgency admission bonus b_k                  (0, 80)
+  Daily waiting cost c_k                       (3, 25)
+  Preferred-home bonus B_pref                  40
+  Transfer cost K_temp (early / normal)        5 / 5 (early window 5 days)
+  Daily temporary-bed cost c_temp_k            (2, 1)
+  Forbidden-move penalty K                     1000
+  Abandonment penalty                          100
+
+Learning
+  BC: episodes / epochs / lr / batch           300 / 60 / 3e-4 / 64
+  PPO: episodes / per update / updates         6400 / 32 / 200
+  PPO lr / epochs / clip eps                   5e-5 / 4 / 0.2
+  gamma / lambda_GAE                           0.99 / 0.95
+  Value coef / entropy coef                    0.5 / 0.01
+  Grad-norm clip (BC / PPO)                    1.0 / 0.5
+  Reward scale                                 1e4
+  Training rollout length / warm-up            14 days / U{0..7} BIP days
+  Validation                                   8 worlds, every 20 updates
+  Hidden sizes                                 patient 64, home 32, pair 64, critic 128
+
+Lookahead
+  Horizon H                                    7 days
+  Sampled actor candidates                     6
+  Scenarios S                                  32 (shared by all candidates)
+  Base policy for days 2..H                    BIP
+  Acceptance threshold z                       1.0 standard error
+  Symbolic candidates                          defer, reserve, flex, hold
+
+Evaluation
+  Worlds / days per world                      40 / 14
+  Seeds                                        700000-700039
+  Global seed                                  42
+
+=====================================================================================
+ 13. REPRODUCIBILITY AND SOFTWARE
+=====================================================================================
+
+  * Python 3.11; numpy, scipy (>= 1.9 for scipy.optimize.milp, HiGHS), torch
+    (CPU; evaluation uses 1 thread per worker), matplotlib (figures).
+  * Everything is self-contained in Attempt2/. Run from inside that folder, because all
+    paths are relative:
+        python main.py        # trains (or loads) nesy_policy.pt; one-world comparison
+        python evaluate.py    # 40-world paired evaluation
+        zsh Ablation_study/run_ablations.sh
+  * Set RETRAIN_POLICY = True in config.py to retrain from scratch.
+  * Seeds: global 42; disjoint seed ranges for BC, PPO, validation and evaluation
+    (Section 8.2). CRN make every comparison paired.
+
+=====================================================================================
+ 14. NOTES AND LIMITATIONS (for the discussion section)
+=====================================================================================
+
+  * Truncation: realised 14-day utility undercounts the payoff of decisions made near the
+    end of the window. For example, a deferral on day 14 is charged its waiting cost, but
+    the later preferred placement is not counted.
+  * The lookahead base policy for days 2..H is the BIP, so candidate scores value
+    "today's decision, then myopic behaviour". This is a conservative (lower-bound style)
+    valuation.
+  * The BIP guard (z = 1) makes NeSy_RL fall back to the baseline when gains are within
+    noise. This is why NeSy_RL never does significantly worse than the BIP in any
+    ablation setting.
+  * The 100 initial patients are the same in every world (drawn with seed 42). Worlds
+    differ in bed state, stays, arrivals and abandonments.
+  * The early-transfer window currently has no effect (EARLY_TRANSFER_COST =
+    TEMP_TRANSFER_COST = 5).
+  * Utility weights (bonuses, costs, penalties) are modelling choices, not estimates
+    from data. A sensitivity analysis would strengthen the claims.
+  * NeSy_RL ends with a lower share of placed patients in their preferred home (67.6% vs
+    70.4%). It trades preferred placement for shorter waits of urgent patients; this
+    trade-off should be stated explicitly.

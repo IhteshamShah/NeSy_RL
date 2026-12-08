@@ -1,0 +1,330 @@
+import copy
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import torch.optim as optim
+import config
+from environment import (
+    WAITING, copy_state, make_world, apply_allocation, advance_day,
+    sample_future_arrivals, sample_exogenous, announced_releases,
+)
+from symbolic_rules import (
+    PATIENT_FEATS, HOME_FEATS, GLOBAL_FEATS, NUM_URGENCY,
+    construct_state_tensor,
+    split_state_tensor,
+    apply_action_mask,
+    decode_allocation,
+    calculate_chapter5_reward,
+)
+
+PREF_SLICE = slice(3 + NUM_URGENCY, 3 + NUM_URGENCY + config.NUM_HOMES)
+LOC_SLICE = slice(3 + NUM_URGENCY + config.NUM_HOMES + 1, PATIENT_FEATS)  # location one-hot, homes 1..N
+
+
+def abandonment_cost(events):
+    """Abandonment penalty, added to the reward only when config.ABANDONMENT_IN_REWARD is set."""
+    return events["penalty"] if config.ABANDONMENT_IN_REWARD else 0.0
+
+
+class MaskedActorCritic(nn.Module):
+    """
+    Pair-scoring actor-critic. Every (patient p, home n) logit is produced by the SAME small
+    network from [patient embedding, home embedding, g_pn, 1{n = l_p}], so the policy
+    generalises across patients and homes. The "keep waiting" logit comes from the patient
+    embedding alone. The critic V(S_t) pools patient embeddings with home and global features.
+    """
+    def __init__(self, hidden=64):
+        super().__init__()
+        N = config.NUM_HOMES
+        self.patient_enc = nn.Sequential(
+            nn.Linear(PATIENT_FEATS + GLOBAL_FEATS, hidden), nn.ReLU(),
+            nn.Linear(hidden, hidden), nn.ReLU(),
+        )
+        self.home_enc = nn.Sequential(nn.Linear(HOME_FEATS, 32), nn.ReLU())
+        self.pair_head = nn.Sequential(nn.Linear(hidden + 32 + 2, hidden), nn.ReLU(), nn.Linear(hidden, 1))
+        self.wait_head = nn.Linear(hidden, 1)
+        self.critic = nn.Sequential(
+            nn.Linear(2 * hidden + N * HOME_FEATS + GLOBAL_FEATS, 128), nn.ReLU(), nn.Linear(128, 1),
+        )
+
+    def forward(self, state, action_mask=None):
+        patients, homes, glob = split_state_tensor(state)
+        Bsz, P, _ = patients.shape
+        N = homes.shape[1]
+
+        x = self.patient_enc(torch.cat([patients, glob[:, None, :].expand(-1, P, -1)], dim=-1))
+        h = self.home_enc(homes)
+        pair_in = torch.cat([
+            x[:, :, None, :].expand(-1, -1, N, -1),
+            h[:, None, :, :].expand(-1, P, -1, -1),
+            patients[:, :, PREF_SLICE, None],
+            patients[:, :, LOC_SLICE, None],
+        ], dim=-1)
+        home_logits = self.pair_head(pair_in).squeeze(-1)
+        logits = torch.cat([self.wait_head(x), home_logits], dim=-1)
+
+        active = patients[:, :, :2].sum(-1, keepdim=True)
+        pooled_mean = (x * active).sum(1) / active.sum(1).clamp(min=1.0)
+        pooled_sum = (x * active).sum(1) / P
+        value = self.critic(torch.cat([pooled_mean, pooled_sum, homes.flatten(1), glob], dim=-1))
+
+        if action_mask is None:
+            return logits, value
+        return torch.distributions.Categorical(logits=apply_action_mask(logits, action_mask)), value
+
+
+def deferral_candidate(state, bip_solver):
+    """
+    Symbolic proactive rule: a waiting patient whom the BIP sends to a non-preferred home n
+    is kept waiting if their preferred home n* has an announced discharge within the notice
+    window and the preference gain outweighs the waiting cost:
+        g_{p n*} - g_{p n} > c_{k_p} * (days until the bed in n* is free)
+    At most as many patients are deferred per home as beds are announced. The BIP is then
+    re-solved with those patients forced to wait, so today's bed goes to someone else.
+    """
+    bip_plan, _ = bip_solver.solve(state)
+    releases = announced_releases(state)
+    budget = releases.sum(axis=1)
+    deferred = []
+    waiting_admits = np.flatnonzero((state["status"] == WAITING) & (bip_plan != 0))
+    gains = []
+    for p in waiting_admits:
+        n = int(bip_plan[p])
+        n_star = int(np.argmax(state["prefs"][p, 1:])) + 1
+        if n_star == n or budget[n_star - 1] == 0:
+            continue
+        days_until = int(np.flatnonzero(releases[n_star - 1] > 0)[0]) + 1
+        gain = state["prefs"][p, n_star] - state["prefs"][p, n]
+        cost = config.URGENCY_WAITING_COST[state["urgency"][p]] * days_until
+        if gain > cost:
+            gains.append((gain - cost, p, n_star))
+    for _, p, n_star in sorted(gains, reverse=True):
+        if budget[n_star - 1] > 0:
+            budget[n_star - 1] -= 1
+            deferred.append(p)
+    if not deferred:
+        return None
+    plan, _ = bip_solver.solve(state, force_wait=deferred)
+    return plan
+
+
+class MaskedPPOAgent:
+    def __init__(self, state_dim=None):
+        self.policy = MaskedActorCritic()
+
+    def act(self, state, step_in_window=0, greedy=True, rng=None):
+        """One decision epoch: actor logits -> symbolic capacity-aware decoding."""
+        s_t = construct_state_tensor(state, step_in_window)
+        with torch.no_grad():
+            logits, value = self.policy(s_t)
+        actions, masks = decode_allocation(logits[0].numpy(), state, rng=rng, greedy=greedy)
+        return actions, masks, s_t, float(value)
+
+    def plan_horizon(self, state, rng, bip_solver=None, horizon=config.LOOKAHEAD_HORIZON):
+        """
+        PROACTIVE ROLLING-HORIZON LOOKAHEAD at day t:
+        1. Build day-1 candidate plans x^t: the greedy actor plan, plans sampled from the
+           actor, the myopic BIP plan, and the symbolic deferral plan.
+        2. Sample ROLLOUT_SCENARIOS futures for days t..t+H-1 (Poisson arrivals with fresh
+           preferences/urgency, discharges at rate mu_n announced NOTICE days ahead,
+           abandonments at rate theta). Already-announced discharges are known; the rest of
+           the future is never used. All candidates are scored on the same scenarios.
+        3. For each candidate: execute it on day t, then follow the greedy actor for the
+           remaining H-1 days; score = discounted H-day reward.
+        4. Return ONLY the day-1 decisions of the best candidate. The caller executes them,
+           advances the real clock by Delta, and calls plan_horizon again the next day.
+        """
+        candidates = {}
+        greedy_plan, _, _, _ = self.act(state, 0, greedy=True)
+        candidates["NeSy_greedy"] = greedy_plan
+        for i in range(config.ROLLOUT_SAMPLED_CANDIDATES):
+            plan, _, _, _ = self.act(state, 0, greedy=False, rng=rng)
+            candidates[f"NeSy_sample{i + 1}"] = plan
+        if bip_solver is not None and config.INCLUDE_BIP_CANDIDATE:
+            candidates["BIP_plan"] = bip_solver.solve(state)[0]
+        if bip_solver is not None and config.INCLUDE_DEFERRAL_CANDIDATE:
+            plan = deferral_candidate(state, bip_solver)
+            if plan is not None:
+                candidates["Symbolic_defer"] = plan
+
+        scenarios = []
+        for _ in range(config.ROLLOUT_SCENARIOS):
+            sim = copy_state(state)
+            sample_future_arrivals(sim, rng, start_day=state["day"] + 1, num_days=horizon)
+            scenarios.append((sim, sample_exogenous(rng, horizon)))
+
+        scores = {}
+        for name, plan in candidates.items():
+            returns = []
+            for base_state, exo in scenarios:
+                sim = copy_state(base_state)
+                total = calculate_chapter5_reward(plan, sim)
+                apply_allocation(sim, plan)
+                total -= abandonment_cost(advance_day(sim, exo, 0))
+                for h in range(1, horizon):
+                    a, _, _, _ = self.act(sim, h, greedy=True)
+                    r = calculate_chapter5_reward(a, sim)
+                    apply_allocation(sim, a)
+                    r -= abandonment_cost(advance_day(sim, exo, h))
+                    total += (config.GAMMA ** h) * r
+                returns.append(total)
+            scores[name] = float(np.mean(returns))
+
+        best = max(scores, key=scores.get)
+        return candidates[best], {"chosen": best, "scores": scores}
+
+
+def run_window(policy_fn, seed):
+    """Total H-day reward of a policy on world `seed` (policy_fn(state, h) -> actions)."""
+    state, exo = make_world(seed, config.LOOKAHEAD_HORIZON)
+    total = 0.0
+    for h in range(config.LOOKAHEAD_HORIZON):
+        a = policy_fn(state, h)
+        total += calculate_chapter5_reward(a, state)
+        apply_allocation(state, a)
+        total -= abandonment_cost(advance_day(state, exo, h))
+    return total
+
+
+class PPOTrainer:
+    """
+    Trains the NeSy_RL agent in two stages:
+    1. Behaviour cloning warm start: imitate the BIP allocations (under the same sequential
+       symbolic masks), and fit the critic to the BIP returns.
+    2. PPO with GAE on H-day windows, keeping the checkpoint whose greedy policy scores best
+       on held-out validation worlds.
+    """
+    VALIDATION_SEEDS = list(range(900_000, 900_008))
+
+    def __init__(self, agent, bip_solver, gamma=config.GAMMA, gae_lambda=config.GAE_LAMBDA):
+        self.agent = agent
+        self.bip_solver = bip_solver
+        self.gamma = gamma
+        self.gae_lambda = gae_lambda
+
+    def validate(self):
+        return float(np.mean([run_window(lambda s, h: self.agent.act(s, h, greedy=True)[0], seed)
+                              for seed in self.VALIDATION_SEEDS]))
+
+    def behaviour_cloning(self, num_episodes=config.BC_EPISODES, epochs=config.BC_EPOCHS):
+        print(f"\n[WARM START]: Behaviour cloning from the BIP on {num_episodes} windows...")
+        states, masks, actions, returns = [], [], [], []
+        for i in range(num_episodes):
+            state, exo = make_world(500_000 + i, config.LOOKAHEAD_HORIZON)
+            rewards = []
+            for h in range(config.LOOKAHEAD_HORIZON):
+                a, _ = self.bip_solver.solve(state)
+                _, m = decode_allocation(None, state, forced_actions=a)
+                states.append(construct_state_tensor(state, h))
+                masks.append(torch.from_numpy(m))
+                actions.append(torch.from_numpy(a))
+                r = calculate_chapter5_reward(a, state)
+                apply_allocation(state, a)
+                rewards.append((r - abandonment_cost(advance_day(state, exo, h))) / config.REWARD_SCALE)
+            g, window_returns = 0.0, []
+            for r in reversed(rewards):
+                g = r + self.gamma * g
+                window_returns.insert(0, g)
+            returns.extend(window_returns)
+        states, masks, actions = torch.cat(states), torch.stack(masks), torch.stack(actions)
+        returns = torch.tensor(returns, dtype=torch.float32)
+
+        optimizer = optim.Adam(self.agent.policy.parameters(), lr=1e-3)
+        for epoch in range(1, epochs + 1):
+            perm = torch.randperm(states.shape[0])
+            for idx in perm.split(64):
+                dist, value = self.agent.policy(states[idx], masks[idx])
+                nll = -dist.log_prob(actions[idx]).sum(-1).mean()
+                loss = nll + 0.5 * F.mse_loss(value.squeeze(-1), returns[idx])
+                optimizer.zero_grad()
+                loss.backward()
+                optimizer.step()
+            if epoch % 10 == 0 or epoch == epochs:
+                print(f"   epoch {epoch:3d}/{epochs} | imitation NLL per window-day: {nll.item():7.3f}")
+
+    def collect_episode(self, seed):
+        """One LOOKAHEAD_HORIZON-day episode in a freshly sampled world."""
+        horizon = config.LOOKAHEAD_HORIZON
+        state, exo = make_world(seed, horizon)
+        rng = np.random.default_rng(seed + 1)
+        traj = {"states": [], "masks": [], "actions": [], "rewards": [], "values": []}
+
+        for h in range(horizon):
+            actions, masks, s_t, value = self.agent.act(state, h, greedy=False, rng=rng)
+            reward = calculate_chapter5_reward(actions, state)
+            apply_allocation(state, actions)
+            reward -= abandonment_cost(advance_day(state, exo, h))
+
+            traj["states"].append(s_t)
+            traj["masks"].append(torch.from_numpy(masks))
+            traj["actions"].append(torch.from_numpy(actions))
+            traj["rewards"].append(reward / config.REWARD_SCALE)
+            traj["values"].append(value)
+
+        advantages, gae = [], 0.0
+        values = traj["values"] + [0.0]
+        for t in reversed(range(horizon)):
+            delta = traj["rewards"][t] + self.gamma * values[t + 1] - values[t]
+            gae = delta + self.gamma * self.gae_lambda * gae
+            advantages.insert(0, gae)
+        traj["advantages"] = advantages
+        traj["returns"] = [a + v for a, v in zip(advantages, traj["values"])]
+        return traj
+
+    def train_episodes(self, num_episodes=config.TRAIN_EPISODES):
+        bip_val = float(np.mean([run_window(lambda s, h: self.bip_solver.solve(s)[0], seed)
+                                 for seed in self.VALIDATION_SEEDS]))
+        self.behaviour_cloning()
+        best_val = self.validate()
+        best_weights = copy.deepcopy(self.agent.policy.state_dict())
+        print(f"   validation {config.LOOKAHEAD_HORIZON}-day reward | BIP: {bip_val:8.1f} | NeSy greedy after warm start: {best_val:8.1f}")
+
+        print(f"\n[TRAINING]: PPO fine-tuning on {config.LOOKAHEAD_HORIZON}-day windows over {num_episodes} episodes...")
+        optimizer = optim.Adam(self.agent.policy.parameters(), lr=config.PPO_LEARNING_RATE)
+        num_updates = max(1, num_episodes // config.EPISODES_PER_UPDATE)
+
+        for update in range(1, num_updates + 1):
+            batch = [self.collect_episode(seed=10_000 + update * 100 + i)
+                     for i in range(config.EPISODES_PER_UPDATE)]
+
+            states = torch.cat([s for tr in batch for s in tr["states"]])
+            masks = torch.stack([m for tr in batch for m in tr["masks"]])
+            actions = torch.stack([a for tr in batch for a in tr["actions"]])
+            returns = torch.tensor([r for tr in batch for r in tr["returns"]], dtype=torch.float32).unsqueeze(1)
+            advantages = torch.tensor([a for tr in batch for a in tr["advantages"]], dtype=torch.float32)
+            advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+
+            with torch.no_grad():
+                dist, _ = self.agent.policy(states, masks)
+                old_log_probs = dist.log_prob(actions).sum(dim=-1)
+
+            for _ in range(config.PPO_EPOCHS):
+                dist, new_values = self.agent.policy(states, masks)
+                new_log_probs = dist.log_prob(actions).sum(dim=-1)
+
+                ratios = torch.exp(new_log_probs - old_log_probs)
+                surr1 = ratios * advantages
+                surr2 = torch.clamp(ratios, 1.0 - config.CLIP_EPSILON, 1.0 + config.CLIP_EPSILON) * advantages
+
+                actor_loss = -torch.min(surr1, surr2).mean()
+                critic_loss = F.mse_loss(new_values, returns)
+                entropy = dist.entropy().sum(dim=-1).mean()
+                total_loss = actor_loss + 0.5 * critic_loss - config.ENTROPY_COEF * entropy
+
+                optimizer.zero_grad()
+                total_loss.backward()
+                nn.utils.clip_grad_norm_(self.agent.policy.parameters(), 0.5)
+                optimizer.step()
+
+            if update % config.LOG_EVERY_UPDATES == 0 or update == num_updates:
+                val = self.validate()
+                mean_ret = np.mean([sum(tr["rewards"]) * config.REWARD_SCALE for tr in batch])
+                marker = ""
+                if val > best_val:
+                    best_val, best_weights, marker = val, copy.deepcopy(self.agent.policy.state_dict()), "  *best"
+                print(f"   update {update:4d}/{num_updates} | sampled episode reward: {mean_ret:8.1f}"
+                      f" | validation greedy: {val:8.1f} (BIP {bip_val:8.1f}){marker}")
+
+        self.agent.policy.load_state_dict(best_weights)
+        print(f"[TRAINING COMPLETE]: kept best checkpoint (validation {best_val:.1f} vs BIP {bip_val:.1f}).")

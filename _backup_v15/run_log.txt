@@ -1,0 +1,86 @@
+================================================================================
+  COMPARATIVE SIMULATION: BIP_technique vs NeSy_RL
+================================================================================
+
+[WARM START]: Behaviour cloning from the BIP on 300 rollouts...
+   epoch  10/30 | imitation NLL per day:   4.243
+   epoch  20/30 | imitation NLL per day:   5.272
+   epoch  30/30 | imitation NLL per day:   4.384
+   validation 14-day reward | BIP:     69.8 | NeSy greedy after warm start:   -480.9
+
+[TRAINING]: PPO on 14-day rollouts (value-bootstrapped, continuing task) over 4000 rollouts...
+   update   50/500 | sampled episode reward:   -206.1 | validation greedy:   -232.0 (BIP     69.8)  *best
+   update  100/500 | sampled episode reward:   -684.5 | validation greedy:   -421.6 (BIP     69.8)
+   update  150/500 | sampled episode reward:   -554.1 | validation greedy:   -964.2 (BIP     69.8)
+   update  200/500 | sampled episode reward:    342.8 | validation greedy:   -429.7 (BIP     69.8)
+   update  250/500 | sampled episode reward:    487.5 | validation greedy:   -412.3 (BIP     69.8)
+   update  300/500 | sampled episode reward:   -785.0 | validation greedy:   -270.6 (BIP     69.8)
+   update  350/500 | sampled episode reward:   -263.4 | validation greedy:   -194.7 (BIP     69.8)  *best
+   update  400/500 | sampled episode reward:   -457.7 | validation greedy:   -187.0 (BIP     69.8)  *best
+   update  450/500 | sampled episode reward:   -365.2 | validation greedy:   -361.7 (BIP     69.8)
+   update  500/500 | sampled episode reward:    457.2 | validation greedy:   -342.6 (BIP     69.8)
+[TRAINING COMPLETE]: kept best checkpoint (validation -187.0 vs BIP 69.8).
+[SAVED]: trained NeSy_RL policy -> 'nesy_policy.pt' (used by evaluate.py)
+
+================================================================================
+  EXECUTING DAILY ROLLING-HORIZON COMPARATIVE SIMULATION
+  BIP_technique: myopic snapshot BIP every Delta=1 day
+  NeSy_RL: 7-day lookahead, execute day-1 decisions only, re-plan daily
+================================================================================
+
+================================================================================
+  COMPARISON LOG: DAY 3
+================================================================================
+  Start-of-Day Bed Availability (3 newly freed): [NH1: 3, NH2: 0, NH3: 0, NH4: 0]
+  BIP_technique Allocations (3): P32: Home->NH1 (temporary), P101: Home->NH1 (temporary), P106: Home->NH1 (temporary)
+  NeSy_RL Allocations       (3): P55: Home->NH1 (temporary), P101: Home->NH1 (temporary), P106: Home->NH1 (temporary)
+  Policy Divergences (2 patients):
+     └── P32: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=Home (waiting)]
+     └── P55: [BIP_technique=Home (waiting) | NeSy_RL=Home->NH1 (temporary)]
+
+================================================================================
+  COMPARISON LOG: DAY 5
+================================================================================
+  Start-of-Day Bed Availability (3 newly freed): [NH1: 3, NH2: 0, NH3: 0, NH4: 0]
+  BIP_technique Allocations (3): P30: Home->NH1 (temporary), P55: Home->NH1 (temporary), P57: Home->NH1 (temporary)
+  NeSy_RL Allocations       (3): P30: Home->NH1 (temporary), P32: Home->NH1 (temporary), P57: Home->NH1 (temporary)
+  Policy Divergences (2 patients):
+     └── P32: [BIP_technique=stays in NH1 (temporary) | NeSy_RL=Home->NH1 (temporary)]
+     └── P55: [BIP_technique=Home->NH1 (temporary) | NeSy_RL=stays in NH1 (temporary)]
+
+================================================================================
+  NeSy_RL POLICY CHANGES vs BIP (days where the lookahead chose a different plan)
+================================================================================
+  Day  3: chose 'NeSy_sample2' - plan sampled from the trained PPO actor
+          est. 7-day value -13.2 vs BIP plan -19.0 (gain +5.8); plans scored: NeSy_sample2=-13.2, BIP_plan=-19.0, NeSy_sample4=-19.1, Symbolic_reserve=-23.0
+          └── P32 (low, waited 177d, prefers NH4): BIP plan=NH1 (temporary) | NeSy_RL=Home (keep waiting)
+          └── P55 (low, waited 174d, prefers NH4): BIP plan=Home (keep waiting) | NeSy_RL=NH1 (temporary)
+
+  Different plan chosen on 1 day(s): [3]; BIP plan kept on 13 day(s).
+  Days with allocation differences although the BIP plan was kept (states had diverged): [5]
+================================================================================
+
+[CSV EXPORT SUCCESS]: Daily performance metrics saved to 'simulation_summary.csv'
+[CSV EXPORT SUCCESS]: Patient-level allocation log saved to 'patient_allocations.csv'
+
+================================================================================
+                    14-DAY PERFORMANCE COMPARISON SUMMARY
+================================================================================
+Performance Metric               | BIP_technique        | NeSy_RL             
+--------------------------------------------------------------------------------
+Total Cumulative Utility (R)     | 2891.90              | 2891.90             
+Total Admissions                 | 58                   | 58                  
+  at preferred home              | 42                   | 42                  
+  temporary (non-preferred)      | 16                   | 16                  
+High-Urgency Admissions          | 16                   | 16                  
+Transfers to preferred home      | 0                    | 0                   
+  within 5 days (cheaper)        | 0                    | 0                   
+Total Transfers                  | 0                    | 0                   
+Total Waiting Cost               | 3485.0               | 3485.0              
+Total Patient Abandonments       | 3                    | 3                   
+Abandonment Penalty              | 300.0                | 300.0               
+Placed patients at preferred NH  | 82.1%                | 82.1%               
+Net Utility Difference           | N/A                  | -0.00 (-0.0%)
+================================================================================
+  Note: a 14-day realized utility under-counts the value of decisions made near the end;
+  run evaluate.py for the multi-seed, EVAL_DAYS-day comparison with confidence intervals.
